@@ -28,11 +28,26 @@ def whatsapp_tables(eng):
         wa.dispose()
 
 
+def gmail_tables(eng):
+    """Gmail's tables the view reads, straight from its models: its migrations need pgvector (the `chunks` table), which a plain test server lacks."""
+    from strata_takeout.gmail import models
+
+    with eng.begin() as c:
+        c.execute(text("CREATE SCHEMA IF NOT EXISTS gmail"))
+    gm = create_engine(eng.url, connect_args={"options": "-csearch_path=gmail"})
+    try:
+        models.Base.metadata.create_all(gm, tables=[models.Base.metadata.tables[t] for t in ("accounts", "messages")])
+    finally:
+        gm.dispose()
+
+
 def migrate(url, apps):
     eng = create_engine(url)
     for a in apps:
         if a == "whatsapp":
             whatsapp_tables(eng)
+        elif a == "gmail":
+            gmail_tables(eng)
         else:
             Project.load(view.__file__, a).upgrade(eng)
     return eng
@@ -146,5 +161,53 @@ def test_no_platform_loaded_gives_an_empty_view():
         try:
             with eng.connect() as c:
                 assert c.execute(text("SELECT count(*) FROM unified.messages_all")).scalar() == 0
+        finally:
+            eng.dispose()
+
+
+def test_emails_view_over_every_mail_source():
+    with scratch_database(True) as url:
+        eng = migrate(url, ("gmail", "unified"))
+        try:
+            with eng.begin() as c:
+                c.execute(text("INSERT INTO gmail.accounts (id, label) VALUES ('main','Main'), ('work','Work')"))
+                c.execute(
+                    text(
+                        'INSERT INTO gmail.messages (account, source, "offset", size, text_bytes, attach_bytes, at, subject, from_addr, from_name, n_attachments, tier, body_text) VALUES '
+                        "('main','mbox',0,10,0,0,'2020-01-01T10:00:00+00','Hi','a@x.org','Ann',0,'keep','hello'),"
+                        "('work','gmvault',0,10,0,0,'2020-01-02T10:00:00+00','Re','b@x.org',NULL,2,'other',NULL),"
+                        "('work','pst',5,10,0,0,'2020-01-03T10:00:00+00','Old','c@x.org','Cy',0,'other',NULL)"
+                    )
+                )
+                assert view.build_emails(c) is True
+            with eng.connect() as c:
+                rows = (
+                    c.execute(text(f"SELECT {view.EMAIL_COLUMNS} FROM unified.emails_all ORDER BY at")).mappings().all()
+                )
+                assert [
+                    (r["account"], r["source"], r["sender"], r["has_attachment"], r["account_label"]) for r in rows
+                ] == [
+                    ("main", "mbox", "Ann", False, "Main"),
+                    ("work", "gmvault", "b@x.org", True, "Work"),
+                    ("work", "pst", "Cy", False, "Work"),
+                ]
+                got = c.execute(
+                    text(
+                        "SELECT m.subject FROM unified.emails_all v JOIN gmail.messages m ON m.id::text = v.source_id WHERE v.source = 'pst'"
+                    )
+                ).scalar()
+                assert got == "Old"
+        finally:
+            eng.dispose()
+
+
+def test_emails_view_empty_without_gmail():
+    with scratch_database(True) as url:
+        eng = migrate(url, ("unified",))
+        try:
+            with eng.begin() as c:
+                assert view.build_emails(c) is False
+            with eng.connect() as c:
+                assert c.execute(text("SELECT count(*) FROM unified.emails_all")).scalar() == 0
         finally:
             eng.dispose()

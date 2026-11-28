@@ -1,0 +1,12 @@
+[Unit]
+Description=Load WhatsApp from an encrypted iOS backup into the shared database (schema whatsapp); an unchanged backup is skipped
+OnFailure=notify-failure@%n.service
+
+[Service]
+Type=oneshot
+# Everything personal comes from a drop-in, never this file: IOS_ACCOUNT, IOS_BACKUP (the backup folder), IOS_WORKDIR,
+# IOS_MEDIA (optional folder for the decrypted media) and IOS_PASSWORD_FILE.
+ExecStart=%h/.local/bin/strata-takeout-whatsapp ingest-ios $IOS_ACCOUNT $IOS_BACKUP --workdir $IOS_WORKDIR --media $IOS_MEDIA --password-file $IOS_PASSWORD_FILE
+# Real shared Postgres is opt-in (omarchy_db refuses it otherwise); never set it in a shell profile.
+Environment=OMARCHY_DB_LIVE=1
+Nice=10

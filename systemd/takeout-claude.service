@@ -1,0 +1,11 @@
+[Unit]
+Description=Load a claude.ai data export (chats, design chats, Claude Code project threads) into the shared database (schema claude); an unchanged export is skipped
+OnFailure=notify-failure@%n.service
+
+[Service]
+Type=oneshot
+# Personal values come from a drop-in, never this file: CLAUDE_ACCOUNT, CLAUDE_EXPORT (the unzipped export folder).
+ExecStart=%h/.local/bin/strata-takeout-claude sync $CLAUDE_ACCOUNT $CLAUDE_EXPORT
+# Real shared Postgres is opt-in (omarchy_db refuses it otherwise); never set it in a shell profile.
+Environment=OMARCHY_DB_LIVE=1
+Nice=10

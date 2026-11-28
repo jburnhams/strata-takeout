@@ -1087,6 +1087,10 @@ version = "0.1.0"
 source = { editable = "." }
 
 [package.optional-dependencies]
+claude = [
+    { name = "omarchy-db" },
+    { name = "strata-python" },
+]
 facebook = [
     { name = "omarchy-db" },
     { name = "strata-python" },
@@ -1151,6 +1155,7 @@ dev = [
 requires-dist = [
     { name = "iphone-backup-decrypt", marker = "extra == 'ios'" },
     { name = "libpff-python", marker = "extra == 'pst'", specifier = ">=20261030" },
+    { name = "omarchy-db", marker = "extra == 'claude'", git = "https://github.com/jburnhams/database?subdirectory=python" },
     { name = "omarchy-db", marker = "extra == 'facebook'", git = "https://github.com/jburnhams/database?subdirectory=python" },
     { name = "omarchy-db", marker = "extra == 'gmail'", git = "https://github.com/jburnhams/database?subdirectory=python" },
     { name = "omarchy-db", marker = "extra == 'googlechat'", git = "https://github.com/jburnhams/database?subdirectory=python" },
@@ -1162,6 +1167,7 @@ requires-dist = [
     { name = "omarchy-db", marker = "extra == 'youtube'", git = "https://github.com/jburnhams/database?subdirectory=python" },
     { name = "strata-models-client", marker = "extra == 'gmail'", git = "https://github.com/jburnhams/strata-models?subdirectory=client" },
     { name = "strata-models-client", marker = "extra == 'whatsapp'", git = "https://github.com/jburnhams/strata-models?subdirectory=client" },
+    { name = "strata-python", marker = "extra == 'claude'", git = "https://github.com/jburnhams/strata-python" },
     { name = "strata-python", marker = "extra == 'facebook'", git = "https://github.com/jburnhams/strata-python" },
     { name = "strata-python", marker = "extra == 'gmail'", git = "https://github.com/jburnhams/strata-python" },
     { name = "strata-python", marker = "extra == 'googlechat'", git = "https://github.com/jburnhams/strata-python" },
@@ -1172,7 +1178,7 @@ requires-dist = [
     { name = "strata-python", marker = "extra == 'whatsapp'", git = "https://github.com/jburnhams/strata-python" },
     { name = "strata-python", marker = "extra == 'youtube'", git = "https://github.com/jburnhams/strata-python" },
 ]
-provides-extras = ["youtube", "whatsapp", "gmail", "facebook", "instagram", "unified", "ios", "googlechat", "sms", "pst"]
+provides-extras = ["youtube", "whatsapp", "gmail", "facebook", "instagram", "unified", "ios", "googlechat", "claude", "sms", "pst"]
 
 [package.metadata.requires-dev]
 dev = [

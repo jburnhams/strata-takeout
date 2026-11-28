@@ -74,12 +74,13 @@ facebook	name	My Name
 | `email` | a From address that is an `address` identity (any label except drafts); a From with no address whose name is a `name` identity, only when labelled sent (old clients). One row per Message-ID across all accounts (an Outlook copy of a Gmail message counts once): the copy with a body first, then the one loaded first |
 | `whatsapp`, `iphone`, `sms` | `from_me` |
 | `googlechat` | the sender e-mail is an `address` identity (or, with no e-mail, the sender name a `name` identity) |
+| `claude` | the export owner's turns (`by_owner`), kind `prompt`, `source` chat/design/channel, `in_reply_to` the turn they follow |
 | `facebook`, `instagram` | chat lines whose author is a `name` identity; posts and comments with no author (the export leaves the owner's own out) |
 
 | column | meaning |
 |---|---|
 | `platform`, `source`, `account` | as in the other views; mail is platform `email` |
-| `kind` | `email`, `chat`, `post` or `comment` |
+| `kind` | `email`, `chat`, `post`, `comment`, or `prompt` (writing to Claude: leave it out for writing addressed to people) |
 | `detail` | the platform's own kind (`text`, `image`, `message`, ...) or, for mail, the tier |
 | `work` | matched through an identity marked `work` (filter it out to leave work writing aside) |
 | `at`, `conversation_id`, `conversation_name` | as in `messages_all`; mail: the thread id and subject |

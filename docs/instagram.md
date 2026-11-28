@@ -16,4 +16,4 @@
 - Not loaded: `media/posts.json` (a second, label-value rendering of the same posts), stories, ads and insights, login and settings files.
 - Strings get the same UTF-8-read-as-latin-1 repair as Facebook; ids, fingerprinting, rollback on an unreadable file: see the Facebook doc.
 
-Run: `OMARCHY_DB_LIVE=1 strata-takeout-instagram ingest ACCOUNT TREE` (or `sync` with `STRATA_TAKEOUT_INSTAGRAM_ACCOUNTS=id[:label]=tree`).
+Run: `STRATA_DB_LIVE=1 strata-takeout-instagram ingest ACCOUNT TREE` (or `sync` with `STRATA_TAKEOUT_INSTAGRAM_ACCOUNTS=id[:label]=tree`).

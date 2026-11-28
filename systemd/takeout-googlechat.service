@@ -5,7 +5,8 @@ OnFailure=notify-failure@%n.service
 [Service]
 Type=oneshot
 ExecStart=%h/.local/bin/strata-takeout-googlechat sync
-# Real shared Postgres is opt-in (omarchy_db refuses it otherwise); never set it in a shell profile.
-Environment=OMARCHY_DB_LIVE=1
+# Real shared Postgres is opt-in (strata_python.db refuses it otherwise); never set it in a shell profile. The shared
+# database's name, STRATA_DB_DATABASE, comes from the deployment's drop-in, never this file.
+Environment=STRATA_DB_LIVE=1
 # The accounts come from the job: Environment=STRATA_TAKEOUT_GOOGLECHAT_ACCOUNTS=id[:label]=path[;path...] (a drop-in, not this file)
 Nice=10

@@ -10,7 +10,7 @@ from typing import Sequence, Union
 
 from alembic import op
 import sqlalchemy as sa
-from strata_takeout.vectors import Vector
+from strata_python.db.vectors import Vector
 
 
 # revision identifiers, used by Alembic.

@@ -5,7 +5,7 @@
   doctor / set              environment check / settings (strata-python)
 
 Accounts are never defaulted: the job passes them, as setting `googlechat_accounts` (env STRATA_TAKEOUT_GOOGLECHAT_ACCOUNTS), `id[:label]=path[;path...][,...]`.
-The real database needs OMARCHY_DB_LIVE=1, also set by the job."""
+The real database needs STRATA_DB_LIVE=1, also set by the job."""
 
 import argparse
 import os
@@ -38,8 +38,8 @@ def accounts(spec: str) -> list[tuple[str, str | None, list[str]]]:
 
 
 def _run(todo: list[tuple[str, str | None, list[str]]], force: bool) -> int:
-    from omarchy_db import Project, connect
     from sqlalchemy.orm import Session
+    from strata_python.db import Project, connect
 
     from . import ingest
 
@@ -50,8 +50,9 @@ def _run(todo: list[tuple[str, str | None, list[str]]], force: bool) -> int:
         engine = connect(APP)
         Project.load(__file__, APP).upgrade(engine)
         for aid, label, paths in todo:
-            with Session(engine) as s, s.begin():
+            with Session(engine) as s:
                 res = ingest.sync(s, aid, paths, label, force)
+                s.commit()  # the load's rows, replaced in one transaction (see transactions.py)
             for source, n in res.items():
                 print(f"{aid} {source}: " + ("unchanged" if n is None else f"{n} messages"))
             if not res:
@@ -71,7 +72,7 @@ def main(argv=None) -> int:
     i.add_argument("--label")
     i.add_argument("--force", action="store_true")
     i.set_defaults(fn=lambda a: _run([(a.account, a.label, a.paths)], a.force))
-    cli.add_doctor(sub, "strata-takeout-googlechat", "0.1.0", ("omarchy_db", "sqlalchemy"))
+    cli.add_doctor(sub, "strata-takeout-googlechat", "0.1.0", ("strata_python.db", "sqlalchemy"))
     cli.add_set(sub, SETTINGS)
     a = ap.parse_args(argv)
     return a.fn(a)

@@ -5,7 +5,7 @@
   doctor / set              environment check / settings (strata-python)
 
 Accounts are never defaulted: the job passes them, as setting `pim_accounts` (env STRATA_TAKEOUT_PIM_ACCOUNTS), `id[:label]=path[,...]`; `pim_readpst` names the libpst
-binary (default the name `readpst`), `pim_workdir` the scratch folder for a .pst export. The real database needs OMARCHY_DB_LIVE=1, also set by the job."""
+binary (default the name `readpst`), `pim_workdir` the scratch folder for a .pst export. The real database needs STRATA_DB_LIVE=1, also set by the job."""
 
 import argparse
 import os
@@ -43,8 +43,8 @@ def accounts(spec: str) -> list[tuple[str, str | None, str]]:
 
 
 def _run(todo: list[tuple[str, str | None, str]], force: bool, workdir: str | None = None) -> int:
-    from omarchy_db import Project, connect
     from sqlalchemy.orm import Session
+    from strata_python.db import Project, connect
 
     from . import ingest
 
@@ -55,7 +55,7 @@ def _run(todo: list[tuple[str, str | None, str]], force: bool, workdir: str | No
         engine = connect(APP)
         Project.load(__file__, APP).upgrade(engine)
         for aid, label, path in todo:
-            with Session(engine) as s, s.begin():
+            with Session(engine) as s:
                 res = ingest.sync(
                     s,
                     aid,
@@ -65,6 +65,7 @@ def _run(todo: list[tuple[str, str | None, str]], force: bool, workdir: str | No
                     workdir or SETTINGS.get("pim_workdir") or None,
                     SETTINGS.get("pim_readpst") or "readpst",
                 )
+                s.commit()  # the load's rows, replaced in one transaction (see transactions.py)
             for source, n in res.items():
                 print(f"{aid} {source}: " + ("unchanged" if n is None else f"{n} rows"))
             if not res:
@@ -85,7 +86,7 @@ def main(argv=None) -> int:
     i.add_argument("--force", action="store_true")
     i.add_argument("--workdir", help="scratch folder for a .pst export")
     i.set_defaults(fn=lambda a: _run([(a.account, a.label, a.path)], a.force, a.workdir))
-    cli.add_doctor(sub, "strata-takeout-pim", "0.1.0", ("omarchy_db", "sqlalchemy"))
+    cli.add_doctor(sub, "strata-takeout-pim", "0.1.0", ("strata_python.db", "sqlalchemy"))
     cli.add_set(sub, SETTINGS)
     a = ap.parse_args(argv)
     return a.fn(a)

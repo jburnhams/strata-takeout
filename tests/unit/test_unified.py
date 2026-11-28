@@ -1,10 +1,10 @@
 """`unified.messages_all`: a view over the platform schemas, tested on a throwaway Postgres (it is Postgres only) with synthetic rows."""
 
 import pytest
-from omarchy_db import Project
-from omarchy_db.scratch import scratch_database
-from omarchy_db.testing import test_migrations, test_schema_matches_models  # noqa: F401
 from sqlalchemy import create_engine, text
+from strata_python.db import Project
+from strata_python.db.scratch import scratch_database
+from strata_python.db.testing import test_migrations, test_schema_matches_models  # noqa: F401
 
 from strata_takeout.unified import view
 

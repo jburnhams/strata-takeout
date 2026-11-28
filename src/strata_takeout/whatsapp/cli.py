@@ -12,15 +12,15 @@ the settings file), `id[:label]=tree[,...]`, where `tree` holds (or is) the decr
 and `whatsapp_media` (env STRATA_TAKEOUT_WHATSAPP_MEDIA), `id=dir[:dir...][,...]`, the folders the media files sit in.
 Embedding runs after a load when `--embed` is given or setting `whatsapp_embed` (env STRATA_TAKEOUT_WHATSAPP_EMBED) is 1; it is skipped quietly when the
 service is not running, and the next run catches up.
-The real database needs OMARCHY_DB_LIVE=1, also set by the job."""
+The real database needs STRATA_DB_LIVE=1, also set by the job."""
 
 import argparse
 import os
 import sys
 import tempfile
 
-from omarchy_db import Project, connect
 from strata_python import cli
+from strata_python.db import Project, connect
 from strata_python.oslib import file_lock
 from strata_python.settings import Setting, Settings
 
@@ -73,8 +73,9 @@ def _run(todo: list[tuple[str, str | None, str, list[str]]], force: bool, embed:
         engine = connect(APP)
         Project.load(__file__, APP).upgrade(engine)
         for aid, label, tree, dirs in todo:
-            with Session(engine) as s, s.begin():
+            with Session(engine) as s:
                 res = sync_account(s, aid, tree, dirs, label, force)
+                s.commit()  # the load's rows, replaced in one transaction (see transactions.py)
             if res is None:
                 print(f"{aid}: unchanged")
             elif not res:
@@ -107,8 +108,9 @@ def _ingest_ios(a) -> int:
     pw = _password(a)
     with file_lock(lock):
         engine = _engine()
-        with Session(engine) as s, s.begin():
+        with Session(engine) as s:
             res = sync_ios(s, a.account, a.backup, pw, a.media, a.workdir, a.label, a.force)
+            s.commit()  # the load's rows, replaced in one transaction (see transactions.py)
         if res is None:
             print(f"{a.account}: unchanged")
         elif not res:
@@ -137,7 +139,8 @@ def _embed(engine, account: str | None, limit: int | None, quiet: bool = False) 
         return 0 if quiet else 1
     import strata_models_client as sm
 
-    with Session(engine) as s:
+    # expire_on_commit=False: embed_pending commits before each call to the service, and the rows it read stay loaded
+    with Session(engine, expire_on_commit=False) as s:
         try:
             res = embed_pending(s, account, limit, commit=s.commit)
         except (sm.Unavailable, sm.JobFailed) as e:
@@ -226,7 +229,7 @@ def main(argv=None) -> int:
     q.add_argument("-k", type=int, default=8)
     q.add_argument("--account")
     q.set_defaults(fn=_search)
-    cli.add_doctor(sub, "strata-takeout-whatsapp", "0.1.0", ("omarchy_db", "sqlalchemy"))
+    cli.add_doctor(sub, "strata-takeout-whatsapp", "0.1.0", ("strata_python.db", "sqlalchemy"))
     cli.add_set(sub, SETTINGS)
     a = ap.parse_args(argv)
     return a.fn(a)

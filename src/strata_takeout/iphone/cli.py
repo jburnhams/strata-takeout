@@ -5,7 +5,7 @@
   doctor                           environment check (strata-python)
 
 The password comes from the environment variable named by --password-env (default STRATA_TAKEOUT_IOS_BACKUP_PASSWORD)
-or from --password-file, never a default. The backup is only read. The real database needs OMARCHY_DB_LIVE=1, also set by the job.
+or from --password-file, never a default. The backup is only read. The real database needs STRATA_DB_LIVE=1, also set by the job.
 Needs the `[ios]` extra (iphone-backup-decrypt)."""
 
 import argparse
@@ -30,8 +30,8 @@ def _password(a) -> str:
 
 
 def _sync(a) -> int:
-    from omarchy_db import Project, connect
     from sqlalchemy.orm import Session
+    from strata_python.db import Project, connect
 
     from .ingest import sync_backup
 
@@ -42,8 +42,9 @@ def _sync(a) -> int:
     with file_lock(lock):
         engine = connect(APP)
         Project.load(__file__, APP).upgrade(engine)
-        with Session(engine) as s, s.begin():
+        with Session(engine) as s:
             res = sync_backup(s, a.account, a.backup, pw, a.label, a.force, a.workdir)
+            s.commit()  # the load's rows, replaced in one transaction (see transactions.py)
     if res is None:
         print(f"{a.account}: unchanged")
     elif not res:
@@ -67,7 +68,7 @@ def main(argv=None) -> int:
     s.add_argument("--password-file")
     s.add_argument("--force", action="store_true")
     s.set_defaults(fn=_sync)
-    cli.add_doctor(sub, "strata-takeout-iphone", "0.1.0", ("omarchy_db", "sqlalchemy"))
+    cli.add_doctor(sub, "strata-takeout-iphone", "0.1.0", ("strata_python.db", "sqlalchemy"))
     a = ap.parse_args(argv)
     return a.fn(a)
 

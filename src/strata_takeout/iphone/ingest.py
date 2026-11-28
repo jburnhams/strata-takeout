@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from sqlalchemy import delete, insert
 from sqlalchemy.orm import Session
 
+from strata_takeout.transactions import release
 from strata_takeout.whatsapp import ios_backup
 
 from . import parse
@@ -96,6 +97,7 @@ def sync_backup(
     prev = session.get(Source, (account, SOURCE))
     if not force and prev and (prev.size, prev.mtime_ns, prev.path) == (size, mtime, key):
         return None
+    release(session)  # decrypting takes minutes: not inside a transaction (transactions.py)
     backup = ios_backup.open_backup(backup_dir, password)
     with tempfile.TemporaryDirectory(dir=workdir) if workdir else tempfile.TemporaryDirectory() as tmp:
         dbs: dict[str, str] = {}

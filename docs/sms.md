@@ -22,7 +22,7 @@ Backups of one phone are cumulative, so the files overlap heavily. A message is 
 MMS attachments are written to `--media-dir/<account>/<key[:2]>/<key>-<n><ext>`; `parts.path` is relative to it, so a filecat catalogue of that folder shows the same path. Without `--media-dir` only the metadata is loaded.
 
 ## Run
-`systemd/takeout-sms.service` (daily timer, cheap when unchanged); the folder, account and media dir come from a drop-in (`SMS_ACCOUNT`, `SMS_FOLDER`, `SMS_MEDIA_DIR`). Real database needs `OMARCHY_DB_LIVE=1` (set by the unit). After the first load run `strata-takeout-unified build` so the view gains the `sms` part. Change a model: `dbtool -p sms revision -m "..."`, `dbtool -p sms check`.
+`systemd/takeout-sms.service` (daily timer, cheap when unchanged); the folder, account and media dir come from a drop-in (`SMS_ACCOUNT`, `SMS_FOLDER`, `SMS_MEDIA_DIR`). Real database needs `STRATA_DB_LIVE=1` (set by the unit). After the first load run `strata-takeout-unified build` so the view gains the `sms` part. Change a model: `strata-db -p sms revision -m "..."`, `strata-db -p sms check`.
 
 ## Notes
 - Numbers are matched as written (spaces and punctuation dropped): `07...` and `+447...` are not merged here, resolve people by number in the contacts layer.

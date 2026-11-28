@@ -14,4 +14,4 @@ strata-takeout-claude sync ACCOUNT FOLDER [--label L] [--force]
 
 `by_owner` marks the export owner's turns: the one account in `users.json` (chats: a human turn in a chat of that account; channels and design chats: the author account uuid). Every message keeps its exported record in `raw`. The other export files (artifacts, memories, projects, session transcripts) are not read.
 
-The files' sizes and modification times are kept in `sources`: an unchanged export is skipped, a changed one replaces all rows of the account. `systemd/takeout-claude.service` (started by `OnSuccess=` of the inbox unit) takes the account and folder from a drop-in (`CLAUDE_ACCOUNT`, `CLAUDE_EXPORT`). Change a model → `dbtool -p claude revision -m "..."`, `dbtool -p claude check`.
+The files' sizes and modification times are kept in `sources`: an unchanged export is skipped, a changed one replaces all rows of the account. `systemd/takeout-claude.service` (started by `OnSuccess=` of the inbox unit) takes the account and folder from a drop-in (`CLAUDE_ACCOUNT`, `CLAUDE_EXPORT`). Change a model → `strata-db -p claude revision -m "..."`, `strata-db -p claude check`.

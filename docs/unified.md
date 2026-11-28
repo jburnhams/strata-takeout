@@ -21,7 +21,7 @@ select * from unified.messages_all where text ilike '%holiday%' order by at;
 ```
 
 ## Run
-`strata-takeout-unified build` migrates schema `unified` and (re)creates the view over the platform schemas that exist at that moment (real database: `OMARCHY_DB_LIVE=1`). **Run it again after a new platform is loaded for the first time**: a platform that did not exist when the view was built is not in it. Changing a platform column the view reads needs the view dropped first (`build` drops and recreates it). With no platform loaded the view exists and is empty.
+`strata-takeout-unified build` migrates schema `unified` and (re)creates the view over the platform schemas that exist at that moment (real database: `STRATA_DB_LIVE=1`). **Run it again after a new platform is loaded for the first time**: a platform that did not exist when the view was built is not in it. Changing a platform column the view reads needs the view dropped first (`build` drops and recreates it). With no platform loaded the view exists and is empty.
 
 ## Notes
 - Postgres only (`security_invoker`: the reader's rights apply, so the per-app schema owners need no grants on each other). The app is `engine = "postgres"`, so its tests (`tests/unit/test_unified.py`) always run on a throwaway Postgres.

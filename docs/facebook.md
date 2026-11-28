@@ -19,4 +19,4 @@
 - Message ids: the export has none, so `ext_id` is a SHA-1 of kind, thread/audience, time and author plus a counter for exact repeats; a re-export of the same data gives the same ids.
 - Idempotent: a fingerprint of the JSON files (count, total size, newest mtime) is kept in `sources`; unchanged is skipped, changed replaces the account's rows in one transaction. Loading hashes every attachment file once per load.
 
-Run: `OMARCHY_DB_LIVE=1 strata-takeout-facebook ingest ACCOUNT TREE` (or `sync` with `STRATA_TAKEOUT_FACEBOOK_ACCOUNTS=id[:label]=tree`).
+Run: `STRATA_DB_LIVE=1 strata-takeout-facebook ingest ACCOUNT TREE` (or `sync` with `STRATA_TAKEOUT_FACEBOOK_ACCOUNTS=id[:label]=tree`).

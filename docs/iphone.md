@@ -5,7 +5,7 @@ An encrypted iOS backup (Finder, Apple Devices, `idevicebackup2`) holds more tha
 ```
 STRATA_TAKEOUT_IOS_BACKUP_PASSWORD=... strata-takeout-iphone sync ACCOUNT BACKUP [--workdir DIR] [--password-file FILE]
 ```
-Needs the `[ios]` extra. The password is never defaulted or logged; the backup is only read, the databases are decrypted into a temporary folder (inside `--workdir` when given) that is removed afterwards. Idempotent: the manifest/status fingerprint sits in `sources`; unchanged is skipped, otherwise the account's rows are replaced in one transaction. Real database needs `OMARCHY_DB_LIVE=1`.
+Needs the `[ios]` extra. The password is never defaulted or logged; the backup is only read, the databases are decrypted into a temporary folder (inside `--workdir` when given) that is removed afterwards. Idempotent: the manifest/status fingerprint sits in `sources`; unchanged is skipped, otherwise the account's rows are replaced in one transaction. Real database needs `STRATA_DB_LIVE=1`.
 
 | table | from | notes |
 |---|---|---|

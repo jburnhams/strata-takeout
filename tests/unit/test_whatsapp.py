@@ -5,8 +5,8 @@ import sqlite3
 from datetime import UTC, datetime
 
 import pytest
-from omarchy_db.testing import test_migrations, test_schema_matches_models  # noqa: F401
 from sqlalchemy import func, select
+from strata_python.db.testing import test_migrations, test_schema_matches_models  # noqa: F401
 
 from strata_takeout.whatsapp import cli, ingest, parse
 from strata_takeout.whatsapp.models import Chat, Contact, Message, Participant, Source
@@ -333,7 +333,12 @@ def test_sync_ios_loads_skips_unchanged_and_reloads(db_session, tmp_path, monkey
     for n in ("Manifest.db", "Manifest.plist", "Status.plist"):
         (bk / n).write_bytes(b"1")
     fake = FakeBackup(str(src), ["Message/Media/a@s.whatsapp.net/c/e/pic-1.jpg"])
-    monkeypatch.setattr(ios_backup, "open_backup", lambda path, password: fake)
+
+    def open_backup(path, password):  # decrypting takes minutes: the fingerprint's read transaction has ended by then
+        assert not db_session.in_transaction()
+        return fake
+
+    monkeypatch.setattr(ios_backup, "open_backup", open_backup)
     args = (db_session, "me", str(bk), "pw", str(tmp_path / "media"), str(tmp_path / "work"))
     res = ingest.sync_ios(*args, label="Me")
     assert res == dict(messages=5, chats=2, contacts=2, participants=1, media_extracted=1)

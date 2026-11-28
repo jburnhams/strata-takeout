@@ -17,13 +17,26 @@ finds them, and nothing here merges them, so each source reloads on its own. Por
 
 from datetime import datetime
 
-from omarchy_db import make_base
-from sqlalchemy import BigInteger, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    MetaData,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, MappedAsDataclass, mapped_column
+from strata_python.db import NAMING_CONVENTION
+from strata_python.db.vectors import Vector, hnsw_index
 
-from strata_takeout.vectors import Vector, hnsw_index
 
-Base = make_base()
+class Base(MappedAsDataclass, DeclarativeBase):  # written out, not make_base(): ty cannot subclass a returned class
+    metadata = MetaData(naming_convention=NAMING_CONVENTION)
 
 
 class Account(Base):

@@ -2,11 +2,13 @@
 `unified.my_writing` joins against. The rows come from a file the job passes to `strata-takeout-unified build --identities`
 (never from this repo), so the code stays free of anyone's addresses or names."""
 
-from omarchy_db import make_base
-from sqlalchemy import Boolean, String, Text, UniqueConstraint
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import Boolean, MetaData, String, Text, UniqueConstraint
+from sqlalchemy.orm import DeclarativeBase, Mapped, MappedAsDataclass, mapped_column
+from strata_python.db import NAMING_CONVENTION
 
-Base = make_base()
+
+class Base(MappedAsDataclass, DeclarativeBase):  # written out, not make_base(): ty cannot subclass a returned class
+    metadata = MetaData(naming_convention=NAMING_CONVENTION)
 
 
 class Identity(Base):

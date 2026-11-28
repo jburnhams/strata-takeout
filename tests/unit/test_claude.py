@@ -4,10 +4,10 @@ import json
 import os
 
 import pytest
-from omarchy_db import Project
-from omarchy_db.scratch import scratch_database
-from omarchy_db.testing import test_migrations, test_schema_matches_models  # noqa: F401
 from sqlalchemy import create_engine, func, select, text
+from strata_python.db import Project
+from strata_python.db.scratch import scratch_database
+from strata_python.db.testing import test_migrations, test_schema_matches_models  # noqa: F401
 
 from strata_takeout.claude import ingest, parse
 from strata_takeout.claude.models import Conversation, Message

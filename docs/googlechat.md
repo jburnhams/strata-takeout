@@ -16,6 +16,6 @@
 - `sources`: fingerprint per (account, source); an unchanged input is skipped, a changed one replaces that (account, source) in one transaction.
 
 ## Run
-`OMARCHY_DB_LIVE=1 strata-takeout-googlechat ingest ACCOUNT PATH...` (any mix of a Takeout tree, a Gmail mbox or a folder holding one, a gmvault tree), or `sync` with `STRATA_TAKEOUT_GOOGLECHAT_ACCOUNTS=id[:label]=path[;path...][,...]`. The unit `systemd/takeout-googlechat.service` runs `sync` via `OnSuccess=` of the extract and inbox units. Mail chats are streamed from the mbox (it is never held in memory); a chat line takes its time from its own stamp, then the mail's `Date`, then the separator line.
+`STRATA_DB_LIVE=1 strata-takeout-googlechat ingest ACCOUNT PATH...` (any mix of a Takeout tree, a Gmail mbox or a folder holding one, a gmvault tree), or `sync` with `STRATA_TAKEOUT_GOOGLECHAT_ACCOUNTS=id[:label]=path[;path...][,...]`. The unit `systemd/takeout-googlechat.service` runs `sync` via `OnSuccess=` of the extract and inbox units. Mail chats are streamed from the mbox (it is never held in memory); a chat line takes its time from its own stamp, then the mail's `Date`, then the separator line.
 
-Change a model → `dbtool -p googlechat revision -m "..."`, `dbtool -p googlechat check`; tests: `pytest` and `pytest --pg`.
+Change a model → `strata-db -p googlechat revision -m "..."`, `strata-db -p googlechat check`; tests: `pytest` and `pytest --pg`.

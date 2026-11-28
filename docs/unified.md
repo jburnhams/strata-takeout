@@ -1,10 +1,10 @@
 # Cross-platform view (`unified.messages_all`)
 
-One query across every chat platform: `unified.messages_all` is a plain Postgres view, a `UNION ALL` with one `SELECT` per loaded platform schema (`whatsapp`, `facebook`, `instagram`, `googlechat`). **Nothing is copied**: each platform keeps its own tables with all its data, the view only maps the common fields, and dropping it loses nothing.
+One query across every chat platform: `unified.messages_all` is a plain Postgres view, a `UNION ALL` with one `SELECT` per loaded platform schema (`whatsapp`, `sms`, `facebook`, `instagram`, `googlechat`). **Nothing is copied**: each platform keeps its own tables with all its data, the view only maps the common fields, and dropping it loses nothing.
 
 | column | meaning |
 |---|---|
-| `platform` | `whatsapp`, `facebook`, `instagram`, `googlechat` |
+| `platform` | `whatsapp`, `sms`, `iphone`, `facebook`, `instagram`, `googlechat` |
 | `source` | the platform's own source value (`takeout`, `gmail`, `gmvault`, a backup, ...) |
 | `account` | the account id the job chose |
 | `conversation_id`, `conversation_name` | the chat/thread (text). WhatsApp: jid and subject or contact name; Facebook/Instagram: thread and title, or for posts and comments `audience:owner` and the owner; Google chat: the conversation row |
@@ -26,6 +26,7 @@ select * from unified.messages_all where text ilike '%holiday%' order by at;
 ## Notes
 - Postgres only (`security_invoker`: the reader's rights apply, so the per-app schema owners need no grants on each other). The app is `engine = "postgres"`, so its tests (`tests/unit/test_unified.py`) always run on a throwaway Postgres.
 - A plain view is always current but scans the platform tables: fine for filtering by time, account or conversation. If a full scan gets slow, make it a materialized view refreshed after each loader run.
+- SMS (`sms`): the conversation is the other party's number, the name is the contact name the backup app had at the time (else the number); `source_id` is `sms.messages.key`.
 - Posts and comments (Facebook, Instagram) carry no thread, so their `conversation_id` is `audience:owner`.
 
 The `iphone` part (iMessage/SMS from an iOS backup, source `ios-backup`) joins the same way once schema `iphone` exists; rerun `build`.

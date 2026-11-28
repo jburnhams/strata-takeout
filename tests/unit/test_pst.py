@@ -202,3 +202,7 @@ def test_a_message_in_the_store_itself_does_not_keep_the_store_directory_in_ever
     store, folders = pst._folders(str(tree), "mail")  # named like the PST file: stripped although it holds a message
     assert sorted(folders) == ["", "Inbox"] and store.endswith("mail")
     assert pst.labels("") == []
+
+
+def test_an_unreadable_file_or_folder_means_no_recovery_not_an_error(pstfile):
+    assert pst.stubs(str(pstfile)) == {}  # not a PST libpff can open (or libpff is not installed)

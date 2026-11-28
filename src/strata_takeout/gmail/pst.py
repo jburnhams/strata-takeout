@@ -167,7 +167,11 @@ def stubs(path: str) -> dict[str, list[tuple[str, bytes, float | None]]]:
         return {}
 
     def walk(f, parts: list[str]) -> None:
-        for i in range(f.number_of_sub_messages):
+        try:
+            n = f.number_of_sub_messages
+        except OSError:  # a damaged folder table (readpst may still read it): nothing to recover here
+            n = 0
+        for i in range(n):
             try:
                 m = f.get_sub_message(i)
                 if m.transport_headers or m.plain_text_body or m.html_body or m.number_of_attachments:

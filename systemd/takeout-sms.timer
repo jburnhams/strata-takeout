@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily check for new SMS/MMS backups
+
+[Timer]
+OnCalendar=*-*-* 05:30:00
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

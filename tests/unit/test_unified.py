@@ -224,3 +224,111 @@ def test_emails_view_empty_without_gmail():
                 assert c.execute(text("SELECT count(*) FROM unified.emails_all")).scalar() == 0
         finally:
             eng.dispose()
+
+
+def fill_mail(c):
+    c.execute(text("INSERT INTO gmail.accounts (id, label) VALUES ('main','Main'), ('old','Old'), ('job','Job')"))
+    c.execute(
+        text(
+            'INSERT INTO gmail.messages (account, source, "offset", size, text_bytes, attach_bytes, at, message_id, in_reply_to, subject, from_addr, from_name, to_addrs, labels, n_attachments, tier, body_text) VALUES '
+            # mine, sent, with a body; the same Message-ID again in an older account without a body: one row, the one with the body
+            "('old','pst',0,10,0,0,'2019-01-01T10:00:00+00','<a@x>',NULL,'Hi','Me@Example.org','Me','b@x.org','sent items',0,'keep',NULL),"
+            "('main','mbox',0,10,0,0,'2019-01-01T10:00:00+00','<a@x>','<q@x>','Hi','me@example.org','Me','b@x.org','Sent,Opened',0,'keep','hello'),"
+            # someone else's mail, labelled sent (a colleague's copy in a shared folder): not mine
+            "('main','mbox',1,10,0,0,'2019-01-02T10:00:00+00','<b@x>',NULL,'Re','b@x.org','Bea',NULL,'Sent',0,'keep','theirs'),"
+            # a name-only From: mine when labelled sent, not otherwise
+            "('main','mbox',2,10,0,0,'2019-01-03T10:00:00+00','<c@x>',NULL,'Old','Me Person',NULL,NULL,'Sent',0,'keep','name only'),"
+            "('main','mbox',3,10,0,0,'2019-01-04T10:00:00+00','<d@x>',NULL,'Old','Me Person',NULL,NULL,'Inbox',0,'keep','not sent'),"
+            # a draft of mine: left out; a work mail of mine: in, flagged
+            "('main','mbox',4,10,0,0,'2019-01-05T10:00:00+00','<e@x>',NULL,'Dr','me@example.org',NULL,NULL,'Drafts',0,'keep','draft'),"
+            "('job','gmvault',0,10,0,0,'2019-01-06T10:00:00+00','<f@x>',NULL,'Wk','me@job.example',NULL,NULL,'sent,opened',1,'keep','work mail'),"
+            # mine but no body (metadata-only): left out
+            "('main','mbox',5,10,0,0,'2019-01-07T10:00:00+00','<g@x>',NULL,'X','me@example.org',NULL,NULL,'Sent',0,'other',NULL)"
+        )
+    )
+
+
+IDENTITIES = """# who I am
+*\taddress\tMe@Example.org
+email\taddress\tme@job.example\twork
+email\tname\tMe Person
+googlechat\taddress\tme@job.example\twork
+facebook\tname\tBob
+"""
+
+
+def test_parse_identities():
+    rows = view.parse_identities(IDENTITIES.splitlines(keepends=True))
+    assert ("*", "address", "me@example.org", False) in rows
+    assert ("email", "address", "me@job.example", True) in rows
+    assert len(rows) == 5
+    for bad in ("email\taddress", "sms\taddress\tx", "email\tphone\tx", "email\taddress\tx\tyes"):
+        with pytest.raises(ValueError):
+            view.parse_identities([bad])
+
+
+def test_my_writing_mail_and_chat():
+    with scratch_database(True) as url:
+        eng = migrate(url, (*PLATFORMS, "gmail", "unified"))
+        try:
+            with eng.begin() as c:
+                fill(c)
+                fill_mail(c)
+                # a chat line of mine in a work conversation, one by someone else; a Facebook post with no author (the owner's own)
+                c.execute(
+                    text(
+                        "INSERT INTO googlechat.messages (account, source, ext_id, conversation_id, kind, sender_name, sender_email, at, text, has_attachment) "
+                        "SELECT 'main','takeout','g2', id, 'message','Me','ME@job.example','2022-01-02T10:00:00+00','mine',false FROM googlechat.conversations"
+                    )
+                )
+                c.execute(
+                    text(
+                        "INSERT INTO facebook.messages (account, source, ext_id, kind, audience, at, author, body, unsent) VALUES "
+                        "('main','m','e3','post','timeline','2021-01-03T10:00:00+00',NULL,'own post',false)"
+                    )
+                )
+                c.execute(text("UPDATE whatsapp.messages SET caption = 'pic' WHERE from_me"))
+                view.load_identities(c, view.parse_identities(IDENTITIES.splitlines()))
+                assert view.build_my_writing(c) == [
+                    "gmail",
+                    "whatsapp",
+                    "iphone",
+                    "facebook",
+                    "instagram",
+                    "googlechat",
+                ]
+            with eng.connect() as c:
+                rows = (
+                    c.execute(text(f"SELECT {view.WRITING_COLUMNS} FROM unified.my_writing ORDER BY at, platform"))
+                    .mappings()
+                    .all()
+                )
+                got = [(r["platform"], r["account"], r["kind"], r["work"], r["text"]) for r in rows]
+                assert got == [
+                    ("email", "main", "email", False, "hello"),
+                    ("email", "main", "email", False, "name only"),
+                    ("email", "job", "email", True, "work mail"),
+                    ("whatsapp", "main", "chat", False, "pic"),
+                    ("facebook", "main", "chat", False, "hi"),
+                    ("facebook", "main", "post", False, "my post"),
+                    ("facebook", "main", "post", False, "own post"),
+                    ("googlechat", "main", "chat", True, "mine"),
+                ]
+                first = rows[0]
+                assert (first["in_reply_to"], first["recipients"], first["subject"]) == ("<q@x>", "b@x.org", "Hi")
+                # instagram's author Bob is not an identity there (the facebook row is), iMessage line is not from_me: both out
+                assert not [r for r in rows if r["platform"] in ("instagram", "iphone")]
+        finally:
+            eng.dispose()
+
+
+def test_my_writing_without_identities_or_schemas():
+    with scratch_database(True) as url:
+        eng = migrate(url, ("unified",))
+        try:
+            with eng.begin() as c:
+                assert view.build_my_writing(c) == []
+            with eng.connect() as c:
+                assert c.execute(text("SELECT count(*) FROM unified.my_writing")).scalar() == 0
+        finally:
+            eng.dispose()

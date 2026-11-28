@@ -4,6 +4,15 @@ Newest first, grouped by day. One entry per change, in the same commit or PR as 
 
 ## 2026-11-28
 
+**claude.ai data export: `strata-takeout-claude` (schema `claude`), and its parts of the unified views**
+`sync ACCOUNT FOLDER` loads an unpacked claude.ai export: chats (`conversations.json`), design chats (`design_chats/`) and Claude Code project threads (`claude_code_cloud/channels/`) as `conversations` and `messages` (role human/assistant/agent/notice, `by_owner` from the one account in `users.json`, text as exported, the whole record in `raw`). Idempotent by the files' size and mtime; a change replaces the account's rows. `unified.messages_all` gains platform `claude` (every turn) and `unified.my_writing` the owner's turns as kind `prompt`. Unit `takeout-claude.service`, started by the inbox unit; `migrations_claude/`, extra `[claude]`, `docs/claude.md`.
+
+**Cross-platform view `unified.my_writing`: what the owner wrote, mail and chat together**
+One row per mail, chat line, post or comment by the owner across `gmail`, `whatsapp`, `iphone`, `sms`, `facebook`, `instagram` and `googlechat`: `kind` (email/chat/post/comment), `detail`, a `work` flag, time, conversation, recipients/subject/`in_reply_to` for mail, `text` as stored and `source_id`. Who the owner is lives in the new table `unified.identities` (addresses and names per platform, optionally marked work), loaded from a job-supplied file by `strata-takeout-unified build --identities FILE`; WhatsApp and iMessage use `from_me`. Mail is one row per Message-ID across accounts (Outlook copies of Gmail mail count once), drafts and name-only Froms not labelled sent are left out, and so are rows without text. Migration `3f1d9c2a7b40`; `docs/unified.md`.
+
+**SMS and MMS phone backups: `strata-takeout-sms` (schema `sms`)**
+`sync ACCOUNT FOLDER [--media-dir DIR]` loads every backup file under a folder: SMS Backup & Restore XML (SMS and MMS, media inline), and the older phone formats (`SMSArchive.dat` records, `SMS.dat` raw PDUs, decoded in `sms/pdu.py`). Files are recognised by content. Cumulative backups repeat each other, so each message is kept once (hash of address, second, direction and content); MMS files are written under `--media-dir` (relative `parts.path`) for filecat. An unchanged set of files is skipped. New part `sms` in `unified.messages_all` (conversation = the other party's number, name = what the backup app had resolved). New app `sms` (`migrations_sms/`, extra `[sms]`), `docs/sms.md`, `systemd/takeout-sms.{service,timer}`; synthetic-fixture tests.
+
 **PST: header-only shells replaced by count, store directory stripped by name**
 Follow-up to the libpff recovery: a `readpst` shell keeps no usable subject (and a display name before `MAILER-DAEMON`), so shells are now dropped per folder as many as libpff recovered; the store directory is recognised by being named like the PST file, so a message stored in the store itself no longer leaves the store name in every folder path (and every system label such as `sent`) of that PST.
 

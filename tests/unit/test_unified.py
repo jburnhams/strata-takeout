@@ -332,3 +332,62 @@ def test_my_writing_without_identities_or_schemas():
                 assert c.execute(text("SELECT count(*) FROM unified.my_writing")).scalar() == 0
         finally:
             eng.dispose()
+
+
+def test_contacts_and_events_views_over_pim_and_the_phone_backup():
+    with scratch_database(True) as url:
+        eng = migrate(url, ("pim", "iphone", "unified"))
+        try:
+            with eng.begin() as c:
+                c.execute(text("INSERT INTO pim.accounts (id) VALUES ('g')"))
+                c.execute(text("INSERT INTO iphone.accounts (id) VALUES ('p')"))
+                c.execute(
+                    text(
+                        "INSERT INTO pim.contacts (id, account, source, display_name, categories) VALUES (1,'g','vcard','Ann','Friends');"
+                        "INSERT INTO pim.contact_values (contact_id, kind, value) VALUES (1,'email','ann@x.org'),(1,'email','a2@x.org'),(1,'phone','+1');"
+                        "INSERT INTO pim.calendars (id, account, source, ext_id, name) VALUES (1,'g','ical','a.ics','Family');"
+                        "INSERT INTO pim.events (account, source, calendar_id, summary, start_at, rrule, all_day) VALUES ('g','ical',1,'Lunch','2020-01-02T10:00:00+00','FREQ=DAILY',false);"
+                        "INSERT INTO iphone.contacts (account, row_id, display_name) VALUES ('p',7,'Bob');"
+                        "INSERT INTO iphone.contact_values (account, row_id, contact_row, kind, value) VALUES ('p',1,7,'phone','+44');"
+                        "INSERT INTO iphone.calendars (account, row_id, title) VALUES ('p',3,'Home');"
+                        "INSERT INTO iphone.events (account, row_id, calendar_row, summary, start_at, entity_type, has_recurrences, all_day) VALUES ('p',9,3,'Dentist','2020-01-03T10:00:00+00',2,false,false);"
+                    )
+                )
+                have = view.build_pim(c)
+                assert have == {"contacts": ["pim", "iphone"], "events": ["pim", "iphone"]}
+            with eng.connect() as c:
+                rows = (
+                    c.execute(text(f"SELECT {view.CONTACT_COLUMNS} FROM unified.contacts_all ORDER BY display_name"))
+                    .mappings()
+                    .all()
+                )
+                assert [
+                    (r["platform"], r["display_name"], r["emails"], r["phones"], r["categories"]) for r in rows
+                ] == [
+                    ("pim", "Ann", "ann@x.org, a2@x.org", "+1", "Friends"),
+                    ("iphone", "Bob", None, "+44", None),
+                ]
+                ev = (
+                    c.execute(text(f"SELECT {view.EVENT_COLUMNS} FROM unified.events_all ORDER BY start_at"))
+                    .mappings()
+                    .all()
+                )
+                assert [(r["platform"], r["calendar"], r["summary"], r["recurring"]) for r in ev] == [
+                    ("pim", "Family", "Lunch", True),
+                    ("iphone", "Home", "Dentist", False),
+                ]
+        finally:
+            eng.dispose()
+
+
+def test_contacts_and_events_views_empty_without_the_schemas():
+    with scratch_database(True) as url:
+        eng = migrate(url, ("unified",))
+        try:
+            with eng.begin() as c:
+                assert view.build_pim(c) == {"contacts": [], "events": []}
+            with eng.connect() as c:
+                assert c.execute(text("SELECT count(*) FROM unified.contacts_all")).scalar() == 0
+                assert c.execute(text("SELECT count(*) FROM unified.events_all")).scalar() == 0
+        finally:
+            eng.dispose()

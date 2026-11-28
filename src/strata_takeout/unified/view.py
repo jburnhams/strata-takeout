@@ -170,6 +170,85 @@ def build_emails(conn: Connection) -> bool:
     return have
 
 
+# ---- contacts and calendar -------------------------------------------------------------------------------------------------------------------------------
+# `unified.contacts_all` / `unified.events_all`: the people and calendar items of every source, side by side (the shared `pim` tables for Outlook and Google files, the
+# phone backup's native `iphone` tables). People are not merged: a person two sources know is two rows. A part is left out when its schema does not exist yet.
+
+CONTACT_COLUMNS = "platform, source, account, display_name, first, last, organization, job_title, birthday, note, categories, emails, phones, source_id"
+EVENT_COLUMNS = "platform, source, account, calendar, summary, description, location, start_at, end_at, all_day, status, recurring, uid, source_id"
+
+CONTACT_PARTS = {
+    "pim": """
+SELECT 'pim'::text AS platform, c.source, c.account, c.display_name, c.first, c.last, c.organization, c.job_title, c.birthday, c.note, c.categories,
+       (SELECT string_agg(v.value, ', ' ORDER BY v.id) FROM pim.contact_values v WHERE v.contact_id = c.id AND v.kind = 'email') AS emails,
+       (SELECT string_agg(v.value, ', ' ORDER BY v.id) FROM pim.contact_values v WHERE v.contact_id = c.id AND v.kind = 'phone') AS phones,
+       c.id::text AS source_id
+FROM pim.contacts c
+""",
+    "iphone": """
+SELECT 'iphone'::text AS platform, 'backup'::text AS source, c.account, c.display_name, c.first, c.last, c.organization, c.job_title, c.birthday, c.note, NULL::text AS categories,
+       (SELECT string_agg(v.value, ', ' ORDER BY v.row_id) FROM iphone.contact_values v WHERE v.account = c.account AND v.contact_row = c.row_id AND v.kind = 'email') AS emails,
+       (SELECT string_agg(v.value, ', ' ORDER BY v.row_id) FROM iphone.contact_values v WHERE v.account = c.account AND v.contact_row = c.row_id AND v.kind = 'phone') AS phones,
+       c.row_id::text AS source_id
+FROM iphone.contacts c
+""",
+}
+EVENT_PARTS = {
+    "pim": """
+SELECT 'pim'::text AS platform, e.source, e.account, k.name AS calendar, e.summary, e.description, e.location, e.start_at, e.end_at, e.all_day, e.status,
+       (e.rrule IS NOT NULL OR e.recurrence_id IS NOT NULL) AS recurring, e.uid, e.id::text AS source_id
+FROM pim.events e LEFT JOIN pim.calendars k ON k.id = e.calendar_id
+""",
+    "iphone": """
+SELECT 'iphone'::text AS platform, 'backup'::text AS source, e.account, k.title AS calendar, e.summary, e.description, e.location, e.start_at, e.end_at, e.all_day,
+       (CASE e.entity_type WHEN 3 THEN 'reminder' ELSE NULL END)::text AS status, e.has_recurrences AS recurring, e.uid, e.row_id::text AS source_id
+FROM iphone.events e LEFT JOIN iphone.calendars k ON k.account = e.account AND k.row_id = e.calendar_row
+""",
+}
+CONTACTS_EMPTY = """
+SELECT NULL::text AS platform, NULL::text AS source, NULL::text AS account, NULL::text AS display_name, NULL::text AS first, NULL::text AS last, NULL::text AS organization,
+       NULL::text AS job_title, NULL::text AS birthday, NULL::text AS note, NULL::text AS categories, NULL::text AS emails, NULL::text AS phones, NULL::text AS source_id
+WHERE false
+"""
+EVENTS_EMPTY = """
+SELECT NULL::text AS platform, NULL::text AS source, NULL::text AS account, NULL::text AS calendar, NULL::text AS summary, NULL::text AS description, NULL::text AS location,
+       NULL::timestamptz AS start_at, NULL::timestamptz AS end_at, NULL::boolean AS all_day, NULL::text AS status, NULL::boolean AS recurring, NULL::text AS uid, NULL::text AS source_id
+WHERE false
+"""
+
+
+def pim_present(conn: Connection) -> dict[str, list[str]]:
+    """{"contacts": [schemas with a contacts table], "events": [...]}: `pim` and `iphone` as they exist right now."""
+    out: dict[str, list[str]] = {"contacts": [], "events": []}
+    rows = conn.execute(
+        text(
+            "SELECT table_schema, table_name FROM information_schema.tables WHERE table_schema IN ('pim', 'iphone') AND table_name IN ('contacts', 'events')"
+        )
+    )
+    have = {(r[0], r[1]) for r in rows}
+    for part in ("pim", "iphone"):
+        for what in ("contacts", "events"):
+            if (part, what) in have:
+                out[what].append(part)
+    return out
+
+
+def build_pim(conn: Connection) -> dict[str, list[str]]:
+    """(Re)create `unified.contacts_all` and `unified.events_all`; returns which schemas each covers. A no-op when not Postgres."""
+    if conn.dialect.name != "postgresql":
+        return {"contacts": [], "events": []}
+    have = pim_present(conn)
+    conn.execute(text("CREATE SCHEMA IF NOT EXISTS unified"))
+    for name, parts, table, empty in (
+        ("contacts_all", have["contacts"], CONTACT_PARTS, CONTACTS_EMPTY),
+        ("events_all", have["events"], EVENT_PARTS, EVENTS_EMPTY),
+    ):
+        body = "\nUNION ALL\n".join(f"({table[p].strip()})" for p in parts) if parts else empty.strip()
+        conn.execute(text(f"DROP VIEW IF EXISTS unified.{name}"))
+        conn.execute(text(f"CREATE OR REPLACE VIEW unified.{name} WITH (security_invoker = true) AS\n{body}"))
+    return have
+
+
 # ---- my writing ------------------------------------------------------------------------------------------------------------------------------------------
 # Everything the owner wrote, mail and chat, one row each: the raw material for a model of how they write. Who "me" is comes from `unified.identities`
 # (loaded from a file by `build --identities`); WhatsApp, iMessage and SMS backups mark the owner themselves (`from_me`). Text is as stored (no normalisation);

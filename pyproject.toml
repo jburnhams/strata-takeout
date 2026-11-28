@@ -18,6 +18,7 @@ facebook = ["omarchy-db", "strata-python"]     # strata-takeout-facebook: a Face
 instagram = ["omarchy-db", "strata-python"]    # strata-takeout-instagram: an Instagram export tree into the shared database
 unified = ["omarchy-db", "strata-python"]       # strata-takeout-unified: the cross-platform view unified.messages_all
 ios = ["omarchy-db", "strata-python", "iphone-backup-decrypt"]   # strata-takeout-whatsapp ingest-ios: decrypts an encrypted iOS backup on the way in
+pim = ["omarchy-db", "strata-python"]            # strata-takeout-pim: contacts and calendars (vCard, iCalendar, Outlook PST) into the shared database
 googlechat = ["omarchy-db", "strata-python"]   # strata-takeout-googlechat: Hangouts / Google Chat exports into the shared database
 claude = ["omarchy-db", "strata-python"]       # strata-takeout-claude: a claude.ai data export into the shared database
 sms = ["omarchy-db", "strata-python"]          # strata-takeout-sms: phone SMS/MMS backups into the shared database
@@ -33,6 +34,7 @@ strata-takeout-gmail = "strata_takeout.gmail.cli:main"
 strata-takeout-facebook = "strata_takeout.facebook.cli:main"
 strata-takeout-instagram = "strata_takeout.instagram.cli:main"
 strata-takeout-googlechat = "strata_takeout.googlechat.cli:main"
+strata-takeout-pim = "strata_takeout.pim.cli:main"
 strata-takeout-sms = "strata_takeout.sms.cli:main"
 strata-takeout-claude = "strata_takeout.claude.cli:main"
 strata-takeout-iphone = "strata_takeout.iphone.cli:main"
@@ -199,6 +201,10 @@ migrations = "migrations_sms"
 [tool.omarchy-db.apps.iphone]
 models = "strata_takeout.iphone.models:Base"
 migrations = "migrations_iphone"
+
+[tool.omarchy-db.apps.pim]
+models = "strata_takeout.pim.models:Base"
+migrations = "migrations_pim"
 
 [tool.omarchy-db.apps.unified]
 models = "strata_takeout.unified.models:Base"

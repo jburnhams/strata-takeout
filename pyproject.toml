@@ -17,6 +17,7 @@ gmail = ["omarchy-db", "strata-python", "strata-models-client"]   # strata-takeo
 facebook = ["omarchy-db", "strata-python"]     # strata-takeout-facebook: a Facebook export tree into the shared database
 instagram = ["omarchy-db", "strata-python"]    # strata-takeout-instagram: an Instagram export tree into the shared database
 unified = ["omarchy-db", "strata-python"]       # strata-takeout-unified: the cross-platform view unified.messages_all
+ios = ["iphone-backup-decrypt"]   # strata-takeout-whatsapp ingest-ios: decrypts an encrypted iOS backup on the way in
 googlechat = ["omarchy-db", "strata-python"]   # strata-takeout-googlechat: Hangouts / Google Chat exports into the shared database
 
 [project.scripts]
@@ -48,6 +49,7 @@ dev = [
     "ty",
     "strata-python",     # its strata-check gate (scripts/check); also a dependency of the [youtube] extra
     "omarchy-db",        # the youtube schema's tests (models, migrations, fixtures)
+    "iphone-backup-decrypt",  # ios_backup (extra [ios]); its decrypt calls are faked in tests
     "strata-models-client",  # the embedding step (a fake service stands in for it in tests)
 ]
 

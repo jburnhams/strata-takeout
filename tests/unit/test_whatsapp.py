@@ -233,3 +233,147 @@ def test_signature_sees_a_moved_file_hidden_by_a_name_clash(tmp_path):
     (tmp_path / "b" / "new").mkdir()
     os.rename(tmp_path / "b" / "shared.jpg", tmp_path / "b" / "new" / "shared.jpg")  # the hidden duplicate moves
     assert parse.index_media([str(tmp_path / "a"), str(tmp_path / "b")]).signature() != before
+
+
+# ---- iOS ChatStorage.sqlite (synthetic Core Data layout) ----
+from strata_takeout.whatsapp import ios, ios_backup
+
+APPLE_T = 600_000_000  # seconds since 2001-01-01: 2020-01-06
+
+
+def make_chatstorage(path):
+    con = sqlite3.connect(path)
+    con.executescript(
+        """
+        CREATE TABLE ZWACHATSESSION (Z_PK INTEGER PRIMARY KEY, ZCONTACTJID VARCHAR, ZPARTNERNAME VARCHAR);
+        CREATE TABLE ZWAGROUPMEMBER (Z_PK INTEGER PRIMARY KEY, ZCHATSESSION INTEGER, ZMEMBERJID VARCHAR, ZISADMIN INTEGER);
+        CREATE TABLE ZWAMESSAGE (Z_PK INTEGER PRIMARY KEY, ZCHATSESSION INTEGER, ZGROUPMEMBER INTEGER, ZISFROMME INTEGER,
+            ZSTANZAID VARCHAR, ZMESSAGEDATE TIMESTAMP, ZMESSAGETYPE INTEGER, ZMESSAGESTATUS INTEGER, ZTEXT VARCHAR,
+            ZFROMJID VARCHAR, ZSTARRED INTEGER);
+        CREATE TABLE ZWAMEDIAITEM (Z_PK INTEGER PRIMARY KEY, ZMESSAGE INTEGER, ZMEDIALOCALPATH VARCHAR, ZFILESIZE INTEGER,
+            ZMOVIEDURATION INTEGER, ZLATITUDE FLOAT, ZLONGITUDE FLOAT, ZTITLE VARCHAR, ZVCARDNAME VARCHAR);
+        CREATE TABLE ZWAPROFILEPUSHNAME (Z_PK INTEGER PRIMARY KEY, ZJID VARCHAR, ZPUSHNAME VARCHAR);
+        INSERT INTO ZWACHATSESSION VALUES (1, 'a@s.whatsapp.net', 'Alice'), (2, 'g@g.us', 'Group subject');
+        INSERT INTO ZWAGROUPMEMBER VALUES (1, 2, 'p1@s.whatsapp.net', 1);
+        INSERT INTO ZWAMESSAGE VALUES (1, 1, NULL, 1, 'K1', 600000000, 0, 8, 'hello', NULL, 0);
+        INSERT INTO ZWAMESSAGE VALUES (2, 1, NULL, 0, 'K2', 600000060, 1, 0, 'a caption', 'a@s.whatsapp.net', 1);
+        INSERT INTO ZWAMESSAGE VALUES (3, 2, 1, 0, 'K3', 600000120, 0, 0, 'group hi', 'g@g.us', 0);
+        INSERT INTO ZWAMESSAGE VALUES (4, 2, NULL, 0, 'K4', 600000180, 5, 0, NULL, 'g@g.us', 0);
+        INSERT INTO ZWAMESSAGE VALUES (5, 1, NULL, 0, 'K5', 1e15, 99, 0, NULL, NULL, 0);
+        INSERT INTO ZWAMEDIAITEM VALUES (1, 2, 'Media/a@s.whatsapp.net/c/e/pic-1.jpg', 10, NULL, NULL, NULL, NULL, NULL);
+        INSERT INTO ZWAMEDIAITEM VALUES (2, 2, 'Media/a@s.whatsapp.net/c/e/pic-1.jpg', 10, NULL, NULL, NULL, NULL, NULL);
+        INSERT INTO ZWAMEDIAITEM VALUES (3, 4, NULL, NULL, NULL, 0.0, 0.0, NULL, NULL);
+        INSERT INTO ZWAPROFILEPUSHNAME VALUES (1, 'a@s.whatsapp.net', 'al'), (2, 'p1@s.whatsapp.net', 'pee');
+        """
+    )
+    con.commit()
+    con.close()
+
+
+def test_ios_parse_kinds_senders_captions_media(tmp_path):
+    db = tmp_path / "ChatStorage.sqlite"
+    make_chatstorage(db)
+    con = parse.open_ro(str(db))
+    rows = {m["row_id"]: m for m in ios.messages(con, {"pic-1.jpg": "Message/Media/x/pic-1.jpg"})}
+    assert len(rows) == 5  # the message with two media rows loads once
+    assert rows[1]["kind"] == "text" and rows[1]["from_me"] and rows[1]["text"] == "hello" and rows[1]["status"] == 8
+    assert rows[1]["at"] == datetime(2001, 1, 1, tzinfo=UTC) + (
+        datetime.fromtimestamp(APPLE_T, UTC) - datetime.fromtimestamp(0, UTC)
+    )
+    assert rows[2]["kind"] == "image" and rows[2]["caption"] == "a caption" and rows[2]["text"] is None
+    assert (
+        rows[2]["media_file"] == "Message/Media/x/pic-1.jpg"
+        and rows[2]["media_mime"] == "image/jpeg"
+        and rows[2]["starred"]
+    )
+    assert rows[3]["sender_jid"] == "p1@s.whatsapp.net" and rows[1]["sender_jid"] is None
+    assert rows[4]["kind"] == "location" and rows[4]["latitude"] == 0.0  # a real 0,0 only on a location message
+    assert rows[5]["kind"] == "other" and rows[5]["type_code"] == 99 and rows[5]["at"] is None
+    assert ios.subjects(con) == {"g@g.us": "Group subject"}
+    assert ios.participants(con) == [dict(group_jid="g@g.us", jid="p1@s.whatsapp.net", is_admin=True)]
+    names = {c["jid"]: c for c in ios.contacts(con)}
+    assert names["a@s.whatsapp.net"]["display_name"] == "Alice" and names["a@s.whatsapp.net"]["wa_name"] == "al"
+    assert names["p1@s.whatsapp.net"]["display_name"] is None
+
+
+def test_ios_unknown_database_is_refused(tmp_path):
+    con = sqlite3.connect(tmp_path / "x.db")
+    con.execute("CREATE TABLE other (a)")
+    con.commit()
+    with pytest.raises(ValueError, match="ChatStorage"):
+        list(ios.messages(parse.open_ro(str(tmp_path / "x.db")), {}))
+
+
+class FakeBackup:
+    """Stands in for iphone_backup_decrypt: copies a prepared database instead of decrypting."""
+
+    def __init__(self, src, media_files=()):
+        self.src, self.media_files, self.media_calls = src, media_files, 0
+
+    def extract_file(self, *, relative_path, domain_like, output_filename):
+        assert relative_path == "ChatStorage.sqlite" and domain_like == ios_backup.DOMAIN
+        with open(self.src, "rb") as f, open(output_filename, "wb") as o:
+            o.write(f.read())
+
+    def extract_files(self, *, relative_paths_like, domain_like, output_folder, preserve_folders, incremental):
+        self.media_calls += 1
+        assert preserve_folders and incremental and relative_paths_like == ios_backup.MEDIA
+        for rel in self.media_files:
+            p = os.path.join(output_folder, rel)
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            open(p, "wb").write(b"x")
+        return len(self.media_files)
+
+
+def test_sync_ios_loads_skips_unchanged_and_reloads(db_session, tmp_path, monkeypatch):
+    src = tmp_path / "src.sqlite"
+    make_chatstorage(src)
+    bk = tmp_path / "bk"
+    bk.mkdir()
+    for n in ("Manifest.db", "Manifest.plist", "Status.plist"):
+        (bk / n).write_bytes(b"1")
+    fake = FakeBackup(str(src), ["Message/Media/a@s.whatsapp.net/c/e/pic-1.jpg"])
+    monkeypatch.setattr(ios_backup, "open_backup", lambda path, password: fake)
+    args = (db_session, "me", str(bk), "pw", str(tmp_path / "media"), str(tmp_path / "work"))
+    res = ingest.sync_ios(*args, label="Me")
+    assert res == dict(messages=5, chats=2, contacts=2, participants=1, media_extracted=1)
+    db_session.flush()
+    m = db_session.scalar(select(Message).where(Message.row_id == 2))
+    assert m.media_file == os.path.join("Message", "Media", "a@s.whatsapp.net", "c", "e", "pic-1.jpg")
+    assert db_session.get(Source, ("me", ingest.IOS_SOURCE)).rows == 5
+    assert ingest.sync_ios(*args) is None  # unchanged backup: skipped, nothing decrypted again
+    assert fake.media_calls == 1
+    (bk / "Status.plist").write_bytes(b"22")  # the phone was backed up again
+    assert ingest.sync_ios(*args)["messages"] == 5
+    db_session.flush()
+    assert db_session.scalar(select(func.count()).select_from(Message)) == 5  # replaced, never doubled
+
+
+def test_sync_ios_not_a_backup_and_no_whatsapp(db_session, tmp_path, monkeypatch):
+    assert ingest.sync_ios(db_session, "me", str(tmp_path), "pw", None, str(tmp_path / "w")) == {}
+    (tmp_path / "Manifest.db").write_bytes(b"1")
+    (tmp_path / "Manifest.plist").write_bytes(b"1")
+    monkeypatch.setattr(
+        ios_backup,
+        "open_backup",
+        lambda p, pw: type(
+            "B", (), {"extract_file": staticmethod(lambda **k: (_ for _ in ()).throw(FileNotFoundError()))}
+        )(),
+    )
+    assert ingest.sync_ios(db_session, "me", str(tmp_path), "pw", None, str(tmp_path / "w")) == {}
+
+
+def test_ios_password_sources(tmp_path, monkeypatch):
+    class A:
+        password_file = None
+        password_env = "TEST_IOS_PW"
+
+    monkeypatch.delenv("TEST_IOS_PW", raising=False)
+    with pytest.raises(SystemExit):
+        cli._password(A())
+    monkeypatch.setenv("TEST_IOS_PW", "from-env")
+    assert cli._password(A()) == "from-env"
+    f = tmp_path / "pw"
+    f.write_text("from-file\nignored\n")
+    A.password_file = str(f)
+    assert cli._password(A()) == "from-file"

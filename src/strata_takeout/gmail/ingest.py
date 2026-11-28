@@ -127,7 +127,7 @@ def sync_pst(
 ) -> int | None:
     """Rows loaded, or None when unchanged. The caller commits."""
     _ensure_account(session, account, label)
-    fp, version = pst.fingerprint(path), _version(verdicts, keep_all)
+    fp, version = pst.fingerprint(path), _version(verdicts, keep_all) + pst.recovery()
     row = session.get(Source, (account, PST))
     if not force and row and (row.path, row.size, row.mtime_ns, row.rules) == (*fp, version):
         return None

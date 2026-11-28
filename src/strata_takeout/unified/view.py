@@ -68,6 +68,15 @@ FROM iphone.messages m
 LEFT JOIN iphone.chats c ON c.account = m.account AND c.row_id = m.chat_row
 """
 
+# claude.ai chats, design chats and Claude Code project threads: one row per turn, the owner's turns as `me`
+CLAUDE = """
+SELECT 'claude'::text AS platform, m.kind::text AS source, m.account, c.ext_id::text AS conversation_id, c.name::text AS conversation_name,
+       (CASE WHEN m.by_owner THEN 'me' ELSE m.role END)::text AS sender, m.at, m.text AS text, m.role::text AS kind,
+       (m.n_files > 0) AS has_attachment, m.id::text AS source_id
+FROM claude.messages m
+JOIN claude.conversations c ON c.id = m.conversation_id
+"""
+
 PARTS = {
     "whatsapp": WHATSAPP,
     "sms": SMS,
@@ -75,6 +84,7 @@ PARTS = {
     "facebook": META.format(schema="facebook"),
     "instagram": META.format(schema="instagram"),
     "googlechat": GOOGLECHAT,
+    "claude": CLAUDE,
 }
 EMPTY = """
 SELECT NULL::text AS platform, NULL::text AS source, NULL::text AS account, NULL::text AS conversation_id, NULL::text AS conversation_name,
@@ -257,6 +267,16 @@ LEFT JOIN LATERAL (
 WHERE i.work IS NOT NULL OR (m.author IS NULL AND m.kind IN ('post', 'comment'))
 """
 
+# the owner's own turns in conversations with Claude: kind `prompt`, so voice work can leave writing addressed to an assistant aside
+W_CLAUDE = """
+SELECT 'claude'::text AS platform, m.kind::text AS source, m.account::text AS account, 'prompt'::text AS kind, m.role::text AS detail,
+       false AS work, m.at, c.ext_id::text AS conversation_id, c.name::text AS conversation_name, NULL::text AS recipients,
+       NULL::text AS subject, m.text AS text, (m.n_files > 0) AS has_attachment, m.parent_ext_id::text AS in_reply_to, m.id::text AS source_id
+FROM claude.messages m
+JOIN claude.conversations c ON c.id = m.conversation_id
+WHERE m.by_owner
+"""
+
 WRITING_PARTS = {
     "gmail": W_EMAIL,
     "whatsapp": W_WHATSAPP,
@@ -265,6 +285,7 @@ WRITING_PARTS = {
     "facebook": W_META.format(schema="facebook"),
     "instagram": W_META.format(schema="instagram"),
     "googlechat": W_GOOGLECHAT,
+    "claude": W_CLAUDE,
 }
 WRITING_EMPTY = """
 SELECT NULL::text AS platform, NULL::text AS source, NULL::text AS account, NULL::text AS kind, NULL::text AS detail, NULL::boolean AS work,

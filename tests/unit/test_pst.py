@@ -174,3 +174,19 @@ def test_a_shell_is_recognised_by_its_shape():
     assert pst.is_stub(SHELL) and not pst.is_stub(eml("a@example.org", "s", "b"))
     assert not pst.is_stub(SHELL + b"x" * 2000)  # a real (long) message from a daemon is not a shell
     assert pst._subject(SHELL) == "Lost jacket"
+
+
+def test_normalised_subjects_match_and_recovery_is_part_of_the_load_version(
+    db_session, pstfile, fake, tmp_path, monkeypatch
+):
+    assert pst.norm("Lost \t jacket\x01 ") == "Lost jacket"
+    exe = fake({"Inbox": {"1.eml": SHELL}})
+    monkeypatch.setattr(pst, "stubs", lambda p: {"Inbox": [("Lost  jacket", HEADERS, None)]})
+    assert [g["offset"] for g in pst.items(str(pstfile), str(tmp_path), exe)] == [
+        pst.STEP + pst.STUB_BASE
+    ]  # one message, not shell + recovered
+    monkeypatch.setattr(pst, "recovery", lambda: "")
+    assert ingest.sync_tree(db_session, "uni", str(pstfile), None, workdir=str(tmp_path), readpst=exe) == 1
+    assert ingest.sync_tree(db_session, "uni", str(pstfile), None, workdir=str(tmp_path), readpst=exe) is None
+    monkeypatch.setattr(pst, "recovery", lambda: "+hdr")  # libpff became available: the unchanged file loads again
+    assert ingest.sync_tree(db_session, "uni", str(pstfile), None, workdir=str(tmp_path), readpst=exe) == 1

@@ -113,6 +113,20 @@ STUB_MAX = 1500  # a readpst .eml this small with no Date/Received and a MAILER-
 CTRL = re.compile(r"[\x00-\x1f]")
 
 
+def norm(subject: str) -> str:
+    """A subject as shell and recovered message are compared: control characters dropped, runs of whitespace collapsed."""
+    return re.sub(r"\s+", " ", CTRL.sub("", subject)).strip()
+
+
+def recovery() -> str:
+    """Part of a PST load's version: `+hdr` when header recovery is available (libpff installed), so a PST loaded without it reloads once it is."""
+    try:
+        import pypff  # type: ignore[import-not-found]  # noqa: F401
+    except ImportError:
+        return ""
+    return "+hdr"
+
+
 def _subject(raw: bytes) -> str:
     from email.header import decode_header, make_header
 
@@ -124,7 +138,7 @@ def _subject(raw: bytes) -> str:
         v = str(make_header(decode_header(v)))
     except Exception:
         pass
-    return CTRL.sub("", v).strip()
+    return norm(v)
 
 
 def is_stub(raw: bytes) -> bool:
@@ -165,7 +179,7 @@ def stubs(path: str) -> dict[str, list[tuple[str, bytes, float | None]]]:
                 t = getattr(m, "delivery_time", None)
                 raw = hdr.replace(b"\x00", b"").rstrip(b"\r\n") + b"\r\n\r\n"
                 out.setdefault("/".join(parts), []).append(
-                    (CTRL.sub("", m.subject or "").strip(), raw, t.replace(tzinfo=UTC).timestamp() if t else None)
+                    (norm(m.subject or ""), raw, t.replace(tzinfo=UTC).timestamp() if t else None)
                 )
             except Exception:
                 continue
@@ -203,7 +217,7 @@ def items(path: str, workdir: str | None = None, readpst: str = "readpst") -> It
         store, folders = _folders(tmp)
         for n, folder in enumerate(sorted(set(folders) | set(st)), 1):
             lab = labels(folder)
-            pending = collections.Counter(sub for sub, _, _ in st.get(folder, []))
+            pending = collections.Counter(norm(sub) for sub, _, _ in st.get(folder, []))
             for f in folders.get(folder, []):
                 seq = int(f[:-4]) if f[:-4].isdigit() else 0
                 with open(os.path.join(store, folder, f), "rb") as fh:

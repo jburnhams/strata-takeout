@@ -13,6 +13,9 @@ One row per mail, chat line, post or comment by the owner across `gmail`, `whats
 **SMS and MMS phone backups: `strata-takeout-sms` (schema `sms`)**
 `sync ACCOUNT FOLDER [--media-dir DIR]` loads every backup file under a folder: SMS Backup & Restore XML (SMS and MMS, media inline), and the older phone formats (`SMSArchive.dat` records, `SMS.dat` raw PDUs, decoded in `sms/pdu.py`). Files are recognised by content. Cumulative backups repeat each other, so each message is kept once (hash of address, second, direction and content); MMS files are written under `--media-dir` (relative `parts.path`) for filecat. An unchanged set of files is skipped. New part `sms` in `unified.messages_all` (conversation = the other party's number, name = what the backup app had resolved). New app `sms` (`migrations_sms/`, extra `[sms]`), `docs/sms.md`, `systemd/takeout-sms.{service,timer}`; synthetic-fixture tests.
 
+**PST: header-only shells replaced by count, store directory stripped by name**
+Follow-up to the libpff recovery: a `readpst` shell keeps no usable subject (and a display name before `MAILER-DAEMON`), so shells are now dropped per folder as many as libpff recovered; the store directory is recognised by being named like the PST file, so a message stored in the store itself no longer leaves the store name in every folder path (and every system label such as `sent`) of that PST.
+
 **PST: header-only messages keep their sender, date and Message-ID (optional extra `[pst]`)**
 An Outlook IMAP-account cache holds only the headers of mail it never downloaded; `readpst` wrote those as bodiless `MAILER-DAEMON` shells with no date, which the loader marked as automated senders. With `libpff-python` installed (`pip install strata-takeout[pst]`) `gmail/pst.py` reads the headers from the named property they live in, drops the matching shell and loads the real header block (offsets above 5,000,000 within the folder's range). Without the extra nothing changes.
 

@@ -28,11 +28,26 @@ def whatsapp_tables(eng):
         wa.dispose()
 
 
+def gmail_tables(eng):
+    """Gmail's tables the view reads, straight from its models: its migrations need pgvector (the `chunks` table), which a plain test server lacks."""
+    from strata_takeout.gmail import models
+
+    with eng.begin() as c:
+        c.execute(text("CREATE SCHEMA IF NOT EXISTS gmail"))
+    gm = create_engine(eng.url, connect_args={"options": "-csearch_path=gmail"})
+    try:
+        models.Base.metadata.create_all(gm, tables=[models.Base.metadata.tables[t] for t in ("accounts", "messages")])
+    finally:
+        gm.dispose()
+
+
 def migrate(url, apps):
     eng = create_engine(url)
     for a in apps:
         if a == "whatsapp":
             whatsapp_tables(eng)
+        elif a == "gmail":
+            gmail_tables(eng)
         else:
             Project.load(view.__file__, a).upgrade(eng)
     return eng

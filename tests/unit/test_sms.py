@@ -148,5 +148,10 @@ def test_unified_view_has_sms_rows():
                 ("sms", "Ann", "Ann", "hello", "sms", False),
                 ("sms", "Ann", "me", "pic", "mms", True),
             ]
+            with eng.begin() as c:
+                assert view.build_my_writing(c) == ["sms"]
+            with eng.connect() as c:
+                mine = c.execute(text("SELECT platform, kind, detail, work, text FROM unified.my_writing")).all()
+            assert [tuple(r) for r in mine] == [("sms", "chat", "mms", False, "pic")]  # only the owner's own line
         finally:
             eng.dispose()

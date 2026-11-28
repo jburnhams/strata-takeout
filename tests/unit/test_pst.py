@@ -131,7 +131,7 @@ def test_a_failed_export_loads_nothing_even_if_files_were_written(db_session, ps
     assert db_session.get(Source, ("old", "pst")) is None
 
 
-SHELL = b"From: <MAILER-DAEMON>\nSubject: Lost jacket\nTo: me@example.org\nMIME-Version: 1.0\nContent-Type: text/plain\n\n\n"
+SHELL = b'Status: RO\nFrom: "Me" <MAILER-DAEMON>\nSubject: Lost jacket\nTo: me@example.org\nMIME-Version: 1.0\nContent-Type: text/plain\n\n\n'
 HEADERS = b"Received: from a.example.org by b.example.org; Wed, 05 May 2004 10:00:00 +0000\r\nFrom: Ann <ann@example.org>\r\nSubject: Lost jacket\r\nTo: me@example.org\r\nMessage-ID: <j1@example.org>\r\n\r\n"
 
 
@@ -190,3 +190,15 @@ def test_normalised_subjects_match_and_recovery_is_part_of_the_load_version(
     assert ingest.sync_tree(db_session, "uni", str(pstfile), None, workdir=str(tmp_path), readpst=exe) is None
     monkeypatch.setattr(pst, "recovery", lambda: "+hdr")  # libpff became available: the unchanged file loads again
     assert ingest.sync_tree(db_session, "uni", str(pstfile), None, workdir=str(tmp_path), readpst=exe) == 1
+
+
+def test_a_message_in_the_store_itself_does_not_keep_the_store_directory_in_every_path(tmp_path):
+    tree = tmp_path / "t"
+    tree.mkdir()
+    (tree / "mail").mkdir()
+    (tree / "mail" / "1.eml").write_bytes(b"x")
+    (tree / "mail" / "Inbox").mkdir()
+    (tree / "mail" / "Inbox" / "1.eml").write_bytes(b"y")
+    store, folders = pst._folders(str(tree), "mail")  # named like the PST file: stripped although it holds a message
+    assert sorted(folders) == ["", "Inbox"] and store.endswith("mail")
+    assert pst.labels("") == []

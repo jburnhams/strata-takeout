@@ -12,7 +12,6 @@ What the loader gets per message: the raw `.eml`, an `offset`, the labels and a 
 - date: the `Date` header when there is one; else the oldest-hop-last `Received:` header's time (when the mailbox's own server first saw the message), the closest thing a PST message has to an
   mbox separator date."""
 
-import collections
 import os
 import re
 import shutil
@@ -92,20 +91,22 @@ def export(path: str, out: str, readpst: str = "readpst") -> None:
         raise RuntimeError(f"readpst failed ({r.returncode}): {r.stderr.strip()[:300]}")
 
 
-def _folders(root: str) -> tuple[str, dict[str, list[str]]]:
+def _folders(root: str, store: str | None = None) -> tuple[str, dict[str, list[str]]]:
     """(the store's folder, {folder path relative to it: sorted .eml names}), only folders that hold messages. readpst puts everything under one directory named for the store;
-    it is dropped (a lone top-level directory with no messages of its own) so `Sent Items` is a top-level folder and gets its system label."""
+    it is dropped (the lone top-level directory named like the PST file, or else one with no messages of its own) so `Sent Items` is a top-level folder and gets its system label.
+    A message stored in the store itself has folder path ``."""
     top = os.listdir(root)
     if len(top) == 1 and os.path.isdir(os.path.join(root, top[0])):
         inner = os.path.join(root, top[0])
-        if not any(f.endswith(".eml") for f in os.listdir(inner)):
+        if top[0] == store or not any(f.endswith(".eml") for f in os.listdir(inner)):
             root = inner
     out: dict[str, list[str]] = {}
     for d, dirs, fs in os.walk(root):
         dirs.sort()
         mails = sorted((f for f in fs if f.endswith(".eml")), key=lambda f: int(f[:-4]) if f[:-4].isdigit() else -1)
         if mails:
-            out[os.path.relpath(d, root).replace(os.sep, "/")] = mails
+            rel = os.path.relpath(d, root).replace(os.sep, "/")
+            out["" if rel == "." else rel] = mails
     return root, out
 
 
@@ -145,7 +146,7 @@ def is_stub(raw: bytes) -> bool:
     head = raw[:STUB_MAX]
     return (
         len(raw) < STUB_MAX
-        and re.search(rb"^From:\s*<?MAILER-DAEMON>?\s*$", head, re.I | re.M) is not None
+        and re.search(rb"^From:(?:.*<)?\s*MAILER-DAEMON>?\s*$", head, re.I | re.M) is not None
         and re.search(rb"^(Date|Received):", head, re.I | re.M) is None
     )
 
@@ -209,21 +210,23 @@ def stubs(path: str) -> dict[str, list[tuple[str, bytes, float | None]]]:
 
 def items(path: str, workdir: str | None = None, readpst: str = "readpst") -> Iterator[dict]:
     """One dict per message in folder-path order: raw, offset, labels, internal_date (a UTC timestamp from the Received header, or None).
-    A header-only shell from readpst (see `stubs`) is replaced by the real headers libpff read; those get offsets `folder * STEP + STUB_BASE + n`."""
+    A header-only shell from readpst (see `stubs`; as many shells per folder as libpff recovered, in file order, since a shell keeps no subject worth matching) is replaced by the real headers libpff read; those get offsets `folder * STEP + STUB_BASE + n`."""
     st = stubs(path)
     tmp = tempfile.mkdtemp(prefix="strata-pst-", dir=workdir or None)
     try:
         export(path, tmp, readpst)
-        store, folders = _folders(tmp)
+        store, folders = _folders(tmp, os.path.splitext(os.path.basename(path))[0])
         for n, folder in enumerate(sorted(set(folders) | set(st)), 1):
             lab = labels(folder)
-            pending = collections.Counter(norm(sub) for sub, _, _ in st.get(folder, []))
+            pending = len(
+                st.get(folder, [])
+            )  # recovered messages of this folder = shells to drop (a shell has no usable subject to match on)
             for f in folders.get(folder, []):
                 seq = int(f[:-4]) if f[:-4].isdigit() else 0
                 with open(os.path.join(store, folder, f), "rb") as fh:
                     raw = fh.read()
-                if pending and is_stub(raw) and pending[_subject(raw)] > 0:
-                    pending[_subject(raw)] -= 1  # recovered below with its real headers
+                if pending and is_stub(raw):
+                    pending -= 1  # recovered below with its real headers
                     continue
                 d = received_when(raw)
                 yield dict(raw=raw, offset=n * STEP + seq, labels=lab, internal_date=d.timestamp() if d else None)

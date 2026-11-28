@@ -14,6 +14,8 @@ from datetime import UTC, datetime
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from strata_takeout.transactions import release
+
 from . import ics, vcf
 from .models import Account, Attendee, Calendar, Contact, ContactValue, Event, Source
 
@@ -209,6 +211,7 @@ def sync(
         fp = fingerprint(path, (".pst",))
         if _unchanged(session, account, PST, fp, force):
             return {PST: None}
+        release(session)  # readpst's export takes minutes: not inside a transaction (transactions.py)
         if shutil.which(readpst) is None:
             raise SystemExit(f"{readpst} not found: install libpst (setting `pim_readpst`)")
         tmp = tempfile.mkdtemp(prefix="strata-pim-", dir=workdir or None)

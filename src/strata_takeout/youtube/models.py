@@ -13,7 +13,6 @@ Portable types only, so the tests run on SQLite."""
 from datetime import datetime
 
 import sqlalchemy as sa
-from omarchy_db import make_base
 from sqlalchemy import (
     BigInteger,
     Boolean,
@@ -22,14 +21,18 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    MetaData,
     String,
     Text,
     UniqueConstraint,
     false,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, MappedAsDataclass, mapped_column
+from strata_python.db import NAMING_CONVENTION
 
-Base = make_base()
+
+class Base(MappedAsDataclass, DeclarativeBase):  # written out, not make_base(): ty cannot subclass a returned class
+    metadata = MetaData(naming_convention=NAMING_CONVENTION)
 
 
 class Account(Base):
@@ -82,15 +85,11 @@ class Source(Base):
     loaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
-def _acct():
-    return mapped_column(ForeignKey("accounts.id"), primary_key=True)
-
-
 class Subscription(Base):
     """The channels the account is subscribed to (subscriptions.csv)."""
 
     __tablename__ = "subscriptions"
-    account: Mapped[str] = _acct()
+    account: Mapped[str] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
     channel_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     channel_url: Mapped[str | None] = mapped_column(Text, default=None)
     title: Mapped[str | None] = mapped_column(Text, default=None)
@@ -98,7 +97,7 @@ class Subscription(Base):
 
 class Playlist(Base):
     __tablename__ = "playlists"
-    account: Mapped[str] = _acct()
+    account: Mapped[str] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
     playlist_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     title: Mapped[str | None] = mapped_column(Text, default=None)
     language: Mapped[str | None] = mapped_column(String(16), default=None)
@@ -126,7 +125,7 @@ class Video(Base):
     """The account's own uploads (Video metadata/: videos, video texts, video recordings; later files of the same video win)."""
 
     __tablename__ = "videos"
-    account: Mapped[str] = _acct()
+    account: Mapped[str] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
     video_id: Mapped[str] = mapped_column(String(32), primary_key=True)
     title: Mapped[str | None] = mapped_column(Text, default=None)
     description: Mapped[str | None] = mapped_column(Text, default=None)
@@ -149,7 +148,7 @@ class Video(Base):
 
 class OwnChannel(Base):
     __tablename__ = "own_channels"
-    account: Mapped[str] = _acct()
+    account: Mapped[str] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
     channel_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     title: Mapped[str | None] = mapped_column(Text, default=None)
     visibility: Mapped[str | None] = mapped_column(String(32), default=None)
@@ -159,7 +158,7 @@ class OwnChannel(Base):
 
 class Comment(Base):
     __tablename__ = "comments"
-    account: Mapped[str] = _acct()
+    account: Mapped[str] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
     comment_id: Mapped[str] = mapped_column(String(128), primary_key=True)
     channel_id: Mapped[str | None] = mapped_column(String(64), default=None)
     created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
@@ -173,7 +172,7 @@ class Comment(Base):
 
 class LiveChat(Base):
     __tablename__ = "live_chats"
-    account: Mapped[str] = _acct()
+    account: Mapped[str] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
     chat_id: Mapped[str] = mapped_column(String(128), primary_key=True)
     channel_id: Mapped[str | None] = mapped_column(String(64), default=None)
     created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
@@ -186,7 +185,7 @@ class Message(Base):
     """Direct messages (messages/conversation_*.csv): sender, recipients and a shared video; Takeout has no message text."""
 
     __tablename__ = "messages"
-    account: Mapped[str] = _acct()
+    account: Mapped[str] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
     message_id: Mapped[str] = mapped_column(String(128), primary_key=True)
     sender_channel_id: Mapped[str | None] = mapped_column(String(64), default=None)
     created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)

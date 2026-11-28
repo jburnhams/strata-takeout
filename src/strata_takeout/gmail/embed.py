@@ -6,9 +6,9 @@ import logging
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
+from strata_python.db.vectors import nearest
 
 from strata_takeout import embedding
-from strata_takeout.vectors import nearest
 
 from .models import Chunk, Message
 
@@ -55,6 +55,8 @@ def embed_pending(
                 if text:
                     pieces.append((m, seq, a, b))
                     texts.append(header(m) + text)
+        if commit:
+            commit()  # the service can queue for minutes behind other jobs: not inside a transaction (transactions.py)
         vectors, model = embedding.embed(texts, client=client) if texts else ([], "")
         if model and f"{model}:{embedding.CHUNKER}" != tag:
             raise RuntimeError(f"the embedding model changed from {tag} to {model} during a run: run again")

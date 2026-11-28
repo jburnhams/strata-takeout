@@ -6,7 +6,7 @@
                 first; without it the table is kept as it is
   doctor        environment check (strata-python)
 
-The real database needs OMARCHY_DB_LIVE=1."""
+The real database needs STRATA_DB_LIVE=1."""
 
 import argparse
 import sys
@@ -17,8 +17,8 @@ APP = "unified"
 
 
 def _build(a: argparse.Namespace) -> int:
-    from omarchy_db import Project, connect
     from sqlalchemy import text
+    from strata_python.db import Project, connect
 
     from . import view
 
@@ -54,7 +54,7 @@ def main(argv=None) -> int:
     b = sub.add_parser("build", help="migrate and (re)create the views")
     b.add_argument("--identities", metavar="FILE", help="replace unified.identities from this file first")
     b.set_defaults(fn=_build)
-    cli.add_doctor(sub, "strata-takeout-unified", "0.1.0", ("omarchy_db", "sqlalchemy"))
+    cli.add_doctor(sub, "strata-takeout-unified", "0.1.0", ("strata_python.db", "sqlalchemy"))
     a = ap.parse_args(argv)
     return a.fn(a)
 

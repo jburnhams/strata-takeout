@@ -3,11 +3,14 @@ the rule set's version are kept in `sources`; an unchanged one is skipped, a cha
 transaction, so a re-run never duplicates. `source` is `mbox`, `gmvault` or `pst`; a message's `offset` is its byte offset in the mbox, its Gmail id in a gmvault backup, or folder number and file number in a PST."""
 
 import hashlib
+import itertools
 import os
 from datetime import UTC, datetime
 
 from sqlalchemy import delete, insert, select
 from sqlalchemy.orm import Session
+
+from strata_takeout.transactions import release
 
 from . import gmvault, parse, pst, rules
 from .models import Account, Attachment, Message, Source
@@ -45,7 +48,12 @@ def _flush(session: Session, account: str, source: str, batch: list[tuple[dict, 
 
 
 def load(session: Session, account: str, source: str, items) -> int:
-    """Replace the rows of (account, source) with `items` (an iterator of (message row, attachment rows)); returns how many."""
+    """Replace the rows of (account, source) with `items` (an iterator of (message row, attachment rows)); returns how many.
+    The first item is read before anything is deleted, so a source that is slow to start (readpst's export) runs before this transaction begins."""
+    items = iter(items)
+    first = next(items, None)
+    if first is not None:
+        items = itertools.chain([first], items)
     session.execute(
         delete(Attachment).where(
             Attachment.message_id.in_(select(Message.id).where(Message.account == account, Message.source == source))
@@ -131,6 +139,7 @@ def sync_pst(
     row = session.get(Source, (account, PST))
     if not force and row and (row.path, row.size, row.mtime_ns, row.rules) == (*fp, version):
         return None
+    release(session)  # readpst's export takes minutes and runs at the first item: not inside a transaction
     n = load(
         session,
         account,

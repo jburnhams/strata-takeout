@@ -11,9 +11,9 @@ from datetime import timedelta
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
+from strata_python.db.vectors import nearest
 
 from strata_takeout import embedding
-from strata_takeout.vectors import nearest
 
 from .models import Contact, Message, Window
 
@@ -169,6 +169,8 @@ def embed_pending(
         for w in rows:
             c = contacts.setdefault((w.account, w.source), names(session, w.account, w.source))
             texts.append(window_text(session, w, c, cache))
+        if commit:
+            commit()  # the service can queue for minutes behind other jobs: not inside a transaction (transactions.py)
         vectors, model = embedding.embed([embedding.prepare(t) for t in texts], client=client)
         if f"{model}:{embedding.CHUNKER}" != tag:
             raise RuntimeError(f"the embedding model changed from {tag} to {model} during a run: run again")

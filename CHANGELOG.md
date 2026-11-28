@@ -4,6 +4,18 @@ Newest first, grouped by day. One entry per change, in the same commit or PR as 
 
 ## 2026-11-28
 
+**Move from omarchy-db to strata_python.db (branch `claude/project-thread-gtobw2`)**
+Every app is to be on one database library, so the pool limits and timeouts of strata-python PR #97 cover takeout too. Takeout owns eleven schemas in one repo, which strata_python.db could not declare, so strata-python PR #99 adds `[tool.strata-db.apps.NAME]`, `strata-db -p` and the `db_app` marker first. Until #99 is on strata-python's main, `pyproject.toml` takes strata-python from its branch. The tables, schemas and Alembic version tables do not change, so no migration runs; the deployed units need `STRATA_DB_DATABASE` in their drop-in.
+- `pyproject.toml`: `[tool.omarchy-db]` and its `apps.*` tables are now `[tool.strata-db]`; the extras and the dev group depend on `strata-python[db]` instead of `omarchy-db`; the `omarchy-db` source is removed; strata-python comes from the #99 branch for now. `uv.lock`: omarchy-db removed, strata-python moved.
+- `src/strata_takeout/*/models.py`: `Base` written out as a class with strata_python.db's `NAMING_CONVENTION` (ty cannot subclass the result of `make_base()`); `youtube/models.py` writes its `account` key column out instead of calling `_acct()`, which ty read as a default value.
+- `src/strata_takeout/*/cli.py`: imports from `strata_python.db`, `doctor` checks it, sessions without `begin()` and a commit at the end.
+- `src/strata_takeout/transactions.py` (**new**): `release(session)`, which ends the read transaction before slow work. `iphone/ingest.py` and `whatsapp/ingest.py` release before decrypting a backup, `gmail/ingest.py` before readpst (and `load` reads the first item before it deletes anything), `pim/ingest.py` before readpst, and `gmail/embed.py` and `whatsapp/windows.py` commit before each call to strata-models. Under strata-python 0.2.28, a transaction held across any of these would be ended by its 2-minute idle timeout.
+- `src/strata_takeout/vectors.py`: removed; `gmail/models.py`, `gmail/embed.py`, `whatsapp/models.py`, `whatsapp/windows.py` and the two embedding migrations use `strata_python.db.vectors` (the same types and SQL, as its docstring said it would).
+- `systemd/*.service`: `STRATA_DB_LIVE=1` instead of `OMARCHY_DB_LIVE=1`; the comment says `STRATA_DB_DATABASE` comes from the drop-in.
+- `tests/unit/*`: imports from `strata_python.db`. `test_embeddings.py`, `test_iphone.py`, `test_whatsapp.py` and `test_pst.py` check that the service, the decryption and readpst run outside a transaction.
+- `AGENTS.md`, `docs/*.md`, `scripts/install.sh`: `strata-db` instead of `dbtool`, `STRATA_DB_LIVE`, and a rule about transactions around slow work. `scripts/install.sh` still installs omarchy-db for strata-filecat, which has not moved yet.
+- Not changed: loads that stream a file into the database (sms, mbox, facebook, ...) still replace an account's rows in one transaction. They write every batch, so they are not idle; only a statement over 2 minutes would be stopped.
+
 **Contacts and calendars from every source in one schema `pim` (`strata-takeout-pim`), and `unified.contacts_all` / `unified.events_all`**
 vCard and iCalendar files (Google Takeout `Contacts/` and `Calendar/`) and Outlook PSTs (through `readpst -cv`) load into `contacts`, `contact_values`, `calendars`, `events` and `event_attendees`, each row keeping its source text in `raw`; group folders of a Takeout are categories of one person, not copies. The two views list `pim` and the `iphone` schema's native contacts and calendar items side by side. Install extra `[pim]`, `migrations_pim/`, `docs/pim.md`.
 

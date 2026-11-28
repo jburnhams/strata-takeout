@@ -139,6 +139,34 @@ def wa_setup(session):
     session.flush()
 
 
+class IdleCheckingClient(FakeClient):
+    """Fails a call made while `session` holds a transaction: the service can queue for minutes, longer than the
+    database lets a session sit idle inside one (strata_python.db's idle_in_transaction_session_timeout)."""
+
+    def __init__(self, session):
+        super().__init__()
+        self.session, self.texts = session, 0
+
+    def run_many(self, role, items, app, **kw):
+        if any(i["texts"] for i in items):  # the model probe too, which comes first
+            assert not self.session.in_transaction(), "the embedding service was called inside a transaction"
+            self.texts += 1
+        return super().run_many(role, items, app, **kw)
+
+
+def test_gmail_embedding_calls_the_service_outside_a_transaction(db_engine):
+    from sqlalchemy.orm import Session
+
+    with Session(db_engine, expire_on_commit=False) as s:  # as the CLI opens it
+        s.add(GAccount(id="main"))
+        keep_message(s, 1, "Flights to Lisbon are booked for the third of May.")
+        s.commit()
+        fc = IdleCheckingClient(s)
+        assert gembed.embed_pending(s, client=fc, commit=s.commit)["messages"] == 1
+        s.commit()
+        assert fc.texts == 2 and s.scalar(select(func.count()).select_from(Chunk)) == 1
+
+
 @pytest.mark.db_app("whatsapp")
 def test_whatsapp_windows_split_on_gaps_and_embed(db_session):
     wa_setup(db_session)
@@ -214,3 +242,17 @@ def test_an_account_loaded_before_windows_existed_gets_them(db_session):
     wa_setup(db_session)
     assert windows.backfill(db_session, "main", "android") == 2
     assert windows.backfill(db_session, "main", "android") == 0  # already there
+
+
+@pytest.mark.db_app("whatsapp")
+def test_whatsapp_embedding_calls_the_service_outside_a_transaction(db_engine):
+    from sqlalchemy.orm import Session
+
+    with Session(db_engine, expire_on_commit=False) as s:
+        wa_setup(s)
+        windows.rebuild(s, "main", "android")
+        s.commit()
+        fc = IdleCheckingClient(s)
+        assert windows.embed_pending(s, client=fc, commit=s.commit) == dict(windows=2)
+        s.commit()
+        assert fc.texts == 2 and windows.counts(s) == dict(windows=2, embedded=2)

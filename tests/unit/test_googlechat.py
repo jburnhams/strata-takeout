@@ -4,8 +4,8 @@ import gzip
 import json
 
 import pytest
-from omarchy_db.testing import test_migrations, test_schema_matches_models  # noqa: F401
 from sqlalchemy import func, select
+from strata_python.db.testing import test_migrations, test_schema_matches_models  # noqa: F401
 
 from strata_takeout.googlechat import cli, ingest, parse
 from strata_takeout.googlechat.models import Attachment, Conversation, Member, Message, Source

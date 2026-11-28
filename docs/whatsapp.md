@@ -28,7 +28,7 @@ iOS specifics: times are seconds since 2001, the type codes differ from Android'
 strata-takeout-whatsapp ingest ACCOUNT TREE --media DIR [--media DIR2]   # one backup
 strata-takeout-whatsapp sync                                               # every configured account
 ```
-`TREE` holds (or is) `msgstore.db`, with `wa.db` next to it. The job passes the accounts and media folders as settings, never defaults: `STRATA_TAKEOUT_WHATSAPP_ACCOUNTS=id[:label]=tree,...` and `STRATA_TAKEOUT_WHATSAPP_MEDIA=id=dir[:dir...],...`. The real database needs `OMARCHY_DB_LIVE=1`. Idempotent: the fingerprint (size and mtime of both files, the media folders and how many files they hold) sits in `sources`; unchanged is skipped, otherwise all rows of (account, source) are replaced in one transaction.
+`TREE` holds (or is) `msgstore.db`, with `wa.db` next to it. The job passes the accounts and media folders as settings, never defaults: `STRATA_TAKEOUT_WHATSAPP_ACCOUNTS=id[:label]=tree,...` and `STRATA_TAKEOUT_WHATSAPP_MEDIA=id=dir[:dir...],...`. The real database needs `STRATA_DB_LIVE=1`. Idempotent: the fingerprint (size and mtime of both files, the media folders and how many files they hold) sits in `sources`; unchanged is skipped, otherwise all rows of (account, source) are replaced in one transaction.
 
 ## Tables (schema `whatsapp`)
 `accounts`, `sources`, `chats` (jid, subject, group flag, first/last time, count), `contacts`, `participants`, `messages` (kind, raw type code, text, caption, media fields, `media_file` = path under the media root when found, location, starred). `media_file` joins to a filecat collection over the same folder (`filecat collection add whatsapp --root media=DIR`, then `filecat run`).

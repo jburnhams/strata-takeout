@@ -9,6 +9,8 @@ from datetime import UTC, datetime
 from sqlalchemy import delete, insert
 from sqlalchemy.orm import Session
 
+from strata_takeout.transactions import release
+
 from . import ios, ios_backup, parse, windows
 from .models import Account, Chat, Contact, Message, Participant, Source
 
@@ -158,6 +160,7 @@ def sync_ios(
     if not force and prev and (prev.size, prev.mtime_ns, prev.path) == (size, mtime, key):
         windows.backfill(session, account, IOS_SOURCE)
         return None
+    release(session)  # decrypting the database and media takes minutes: not inside a transaction (transactions.py)
     backup = ios_backup.open_backup(backup_dir, password)
     db = ios_backup.extract_db(backup, workdir)
     if db is None:

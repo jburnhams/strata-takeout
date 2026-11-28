@@ -1,7 +1,7 @@
 #!/bin/bash
 # Install strata-takeout (and strata-filecat if it is checked out next to it) into a private venv and link the tools into ~/.local/bin.
 #   scripts/install.sh            venv: ~/.local/share/strata/venv   links: ~/.local/bin/{filecat,strata-takeout-safe-extract,strata-takeout-inbox,takeout-pull,takeout-extract,setup-exports-disk}
-# The [youtube] and [whatsapp] extras (omarchy-db, strata-python from GitHub main) are for strata-takeout-youtube and strata-takeout-whatsapp.
+# The extras (strata-python[db] from GitHub main) are for the database loaders (strata-takeout-youtube, -whatsapp, ...).
 # Both packages go into ONE venv: filecat finds the `takeout` profile through its entry point group (filecat.profiles).
 # Links are replaced atomically, so a running script keeps its old file. Units are in systemd/ (copy or `chezmoi add` them yourself).
 set -euo pipefail

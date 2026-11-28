@@ -91,8 +91,15 @@ def test_detect_and_items_walk_folders_in_order_with_stable_offsets(pstfile, fak
     assert not list(tmp_path.glob("strata-pst-*"))  # the scratch export is removed
 
 
-def test_load_labels_dates_and_is_idempotent(db_session, pstfile, fake, tmp_path):
+def test_load_labels_dates_and_is_idempotent(db_session, pstfile, fake, tmp_path, monkeypatch):
     exe = fake()
+    export = pst.export
+
+    def outside(*a, **k):  # readpst takes minutes on a real file: no transaction is open while it runs
+        assert not db_session.in_transaction()
+        return export(*a, **k)
+
+    monkeypatch.setattr(pst, "export", outside)
     n = ingest.sync_tree(db_session, "old", str(pstfile), None, "Old", workdir=str(tmp_path), readpst=exe)
     assert n == 6
     db_session.flush()

@@ -6,6 +6,7 @@ OnFailure=notify-failure@%n.service
 Type=oneshot
 # Personal values come from a drop-in, never this file: SMS_ACCOUNT, SMS_FOLDER, SMS_MEDIA_DIR.
 ExecStart=%h/.local/bin/strata-takeout-sms sync $SMS_ACCOUNT $SMS_FOLDER --media-dir $SMS_MEDIA_DIR
-# Real shared Postgres is opt-in (omarchy_db refuses it otherwise); never set it in a shell profile.
-Environment=OMARCHY_DB_LIVE=1
+# Real shared Postgres is opt-in (strata_python.db refuses it otherwise); never set it in a shell profile. The shared
+# database's name, STRATA_DB_DATABASE, comes from the deployment's drop-in, never this file.
+Environment=STRATA_DB_LIVE=1
 Nice=10

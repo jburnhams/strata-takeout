@@ -1,4 +1,4 @@
-"""Cross-platform views: `unified.messages_all` (chat) and `unified.emails_all` (mail, at the end of this file).
+"""Cross-platform views: `unified.messages_all` (chat), `unified.emails_all` (mail) and `unified.my_writing` (what the owner wrote, at the end).
 
 `unified.messages_all`: one row per chat line, post or comment of every platform that is loaded, so a question across WhatsApp, Facebook, Instagram and Google
 chat is a single query. A plain view over the platforms' own tables: nothing is copied, the platform tables stay the full-fidelity source, dropping the view loses nothing.
@@ -158,3 +158,178 @@ def build_emails(conn: Connection) -> bool:
     conn.execute(text("DROP VIEW IF EXISTS unified.emails_all"))
     conn.execute(text(emails_sql(have)))
     return have
+
+
+# ---- my writing ------------------------------------------------------------------------------------------------------------------------------------------
+# Everything the owner wrote, mail and chat, one row each: the raw material for a model of how they write. Who "me" is comes from `unified.identities`
+# (loaded from a file by `build --identities`); WhatsApp, iMessage and SMS backups mark the owner themselves (`from_me`). Text is as stored (no normalisation);
+# rows without text (media-only, system, call lines) are left out. Facebook/Instagram strings are already re-decoded by their loader.
+WRITING_COLUMNS = (
+    "platform, source, account, kind, detail, work, at, conversation_id, conversation_name, recipients, subject, text, has_attachment, "
+    "in_reply_to, source_id"
+)
+
+# a label list (comma-separated; Gmail labels or a PST folder path) that says sent / draft
+_SENT = r"'(^|,)\s*([^,]*/)?sent( items| mail)?\s*(,|$)'"
+_DRAFT = r"'(^|,)\s*([^,]*/)?drafts?\s*(,|$)'"
+
+# One row per Message-ID: the same mail in two accounts (an Outlook copy of a Gmail message) counts once, the copy with a body first, then the one
+# loaded first. A From that is the owner's address counts whatever its labels (sent, notes to self) except drafts; a name-only From (no address,
+# old clients) only when labelled sent.
+W_EMAIL = f"""
+SELECT DISTINCT ON (coalesce(m.message_id, 'row:' || m.id))
+       'email'::text AS platform, m.source::text AS source, m.account::text AS account, 'email'::text AS kind, m.tier::text AS detail,
+       bool_or(i.work) OVER (PARTITION BY m.id) AS work, m.at, m.thread_id::text AS conversation_id, m.subject AS conversation_name,
+       nullif(concat_ws(' ', nullif(m.to_addrs, ''), nullif(m.cc_addrs, '')), '') AS recipients, m.subject, m.body_text AS text,
+       (m.n_attachments > 0) AS has_attachment, m.in_reply_to, m.id::text AS source_id
+FROM gmail.messages m
+JOIN unified.identities i ON i.platform IN ('email', '*') AND (
+       (i.kind = 'address' AND lower(m.from_addr) = i.value)
+    OR (i.kind = 'name' AND position('@' IN coalesce(m.from_addr, '')) = 0
+        AND lower(coalesce(nullif(m.from_name, ''), m.from_addr)) = i.value AND coalesce(m.labels, '') ~* {_SENT}))
+WHERE coalesce(m.labels, '') !~* {_DRAFT}
+ORDER BY coalesce(m.message_id, 'row:' || m.id), (m.body_text IS NULL), m.id
+"""
+
+W_WHATSAPP = """
+SELECT 'whatsapp'::text AS platform, m.source::text AS source, m.account::text AS account, 'chat'::text AS kind, m.kind::text AS detail,
+       false AS work, m.at, m.chat_jid::text AS conversation_id,
+       coalesce(c.subject, cc.display_name, cc.wa_name, m.chat_jid)::text AS conversation_name, NULL::text AS recipients, NULL::text AS subject,
+       coalesce(m.text, m.caption) AS text,
+       (m.media_mime IS NOT NULL OR m.media_name IS NOT NULL OR m.media_path IS NOT NULL OR m.media_file IS NOT NULL) AS has_attachment,
+       NULL::text AS in_reply_to, m.id::text AS source_id
+FROM whatsapp.messages m
+LEFT JOIN whatsapp.chats c ON c.account = m.account AND c.source = m.source AND c.jid = m.chat_jid
+LEFT JOIN whatsapp.contacts cc ON cc.account = m.account AND cc.source = m.source AND cc.jid = m.chat_jid
+WHERE m.from_me
+"""
+
+W_IPHONE = """
+SELECT 'iphone'::text AS platform, 'ios-backup'::text AS source, m.account::text AS account, 'chat'::text AS kind, m.kind::text AS detail,
+       false AS work, m.at, coalesce(c.guid, m.handle, 'unknown')::text AS conversation_id,
+       coalesce(c.display_name, c.identifier, m.handle)::text AS conversation_name, NULL::text AS recipients, NULL::text AS subject,
+       m.text AS text, m.has_attachments AS has_attachment, NULL::text AS in_reply_to, m.row_id::text AS source_id
+FROM iphone.messages m
+LEFT JOIN iphone.chats c ON c.account = m.account AND c.row_id = m.chat_row
+WHERE m.from_me
+"""
+
+# a sender e-mail matches an address identity; a sender with no e-mail matches by name
+W_SMS = """
+SELECT 'sms'::text AS platform, m.source::text AS source, m.account::text AS account, 'chat'::text AS kind, m.kind::text AS detail,
+       false AS work, m.at, m.address::text AS conversation_id, coalesce(m.contact_name, m.address)::text AS conversation_name,
+       NULL::text AS recipients, m.subject::text AS subject, m.body AS text, m.has_attachments AS has_attachment, NULL::text AS in_reply_to,
+       m.key::text AS source_id
+FROM sms.messages m
+WHERE m.from_me
+"""
+
+W_GOOGLECHAT = """
+SELECT 'googlechat'::text AS platform, m.source::text AS source, m.account::text AS account, 'chat'::text AS kind, m.kind::text AS detail,
+       i.work, m.at, m.conversation_id::text AS conversation_id, coalesce(c.name, c.ext_id)::text AS conversation_name,
+       NULL::text AS recipients, NULL::text AS subject, m.text AS text, m.has_attachment AS has_attachment, NULL::text AS in_reply_to,
+       m.id::text AS source_id
+FROM googlechat.messages m
+JOIN googlechat.conversations c ON c.id = m.conversation_id
+JOIN LATERAL (
+    SELECT bool_or(i.work) AS work FROM unified.identities i
+    WHERE i.platform IN ('googlechat', '*') AND (
+           (i.kind = 'address' AND lower(m.sender_email) = i.value)
+        OR (i.kind = 'name' AND m.sender_email IS NULL AND lower(m.sender_name) = i.value))
+    HAVING count(*) > 0
+) i ON true
+"""
+
+# chat lines by an author whose name is an identity; posts and comments with no author are the owner's own (the export leaves it out)
+W_META = """
+SELECT '{schema}'::text AS platform, m.source::text AS source, m.account::text AS account,
+       (CASE WHEN m.kind IN ('post', 'comment') THEN m.kind ELSE 'chat' END)::text AS kind, m.kind::text AS detail, coalesce(i.work, false) AS work,
+       m.at, coalesce(m.thread_id, m.audience || ':' || coalesce(m.audience_name, ''))::text AS conversation_id,
+       coalesce(t.title, m.audience_name)::text AS conversation_name, NULL::text AS recipients, m.title::text AS subject, m.body AS text,
+       EXISTS (SELECT 1 FROM {schema}.attachments a WHERE a.message_id = m.id) AS has_attachment, NULL::text AS in_reply_to, m.id::text AS source_id
+FROM {schema}.messages m
+LEFT JOIN {schema}.threads t ON t.account = m.account AND t.source = m.source AND t.thread_id = m.thread_id
+LEFT JOIN LATERAL (
+    SELECT bool_or(i.work) AS work FROM unified.identities i
+    WHERE i.platform IN ('{schema}', '*') AND i.kind = 'name' AND lower(m.author) = i.value
+    HAVING count(*) > 0
+) i ON true
+WHERE i.work IS NOT NULL OR (m.author IS NULL AND m.kind IN ('post', 'comment'))
+"""
+
+WRITING_PARTS = {
+    "gmail": W_EMAIL,
+    "whatsapp": W_WHATSAPP,
+    "iphone": W_IPHONE,
+    "sms": W_SMS,
+    "facebook": W_META.format(schema="facebook"),
+    "instagram": W_META.format(schema="instagram"),
+    "googlechat": W_GOOGLECHAT,
+}
+WRITING_EMPTY = """
+SELECT NULL::text AS platform, NULL::text AS source, NULL::text AS account, NULL::text AS kind, NULL::text AS detail, NULL::boolean AS work,
+       NULL::timestamptz AS at, NULL::text AS conversation_id, NULL::text AS conversation_name, NULL::text AS recipients, NULL::text AS subject,
+       NULL::text AS text, NULL::boolean AS has_attachment, NULL::text AS in_reply_to, NULL::text AS source_id
+"""
+
+
+def writing_present(conn: Connection) -> list[str]:
+    """The schemas (mail and chat) that exist right now, in view order."""
+    rows = conn.execute(
+        text(
+            "SELECT table_schema FROM information_schema.tables WHERE table_name = 'messages' AND table_schema = ANY(:s)"
+        ),
+        {"s": list(WRITING_PARTS)},
+    )
+    have = {r[0] for r in rows}
+    return [p for p in WRITING_PARTS if p in have]
+
+
+def writing_sql(platforms: list[str]) -> str:
+    parts = [f"({WRITING_PARTS[p].strip()})" for p in platforms] or [f"({WRITING_EMPTY.strip()})"]
+    body = "\nUNION ALL\n".join(parts)
+    return (
+        "CREATE OR REPLACE VIEW unified.my_writing WITH (security_invoker = true) AS\n"
+        f"SELECT {WRITING_COLUMNS} FROM (\n{body}\n) w WHERE nullif(btrim(w.text), '') IS NOT NULL"
+    )
+
+
+def build_my_writing(conn: Connection) -> list[str]:
+    """(Re)create `unified.my_writing` over the schemas that exist; returns them. A no-op when not Postgres."""
+    if conn.dialect.name != "postgresql":
+        return []
+    have = writing_present(conn)
+    conn.execute(text("CREATE SCHEMA IF NOT EXISTS unified"))
+    conn.execute(text("DROP VIEW IF EXISTS unified.my_writing"))
+    conn.execute(text(writing_sql(have)))
+    return have
+
+
+PLATFORMS_OF_IDENTITY = ("email", "googlechat", "facebook", "instagram", "*")
+
+
+def parse_identities(lines: list[str]) -> list[tuple[str, str, str, bool]]:
+    """`platform<TAB>kind<TAB>value[<TAB>work]` per line (`#` comments and blank lines skipped); the value is lower-cased. Raises ValueError on a bad line."""
+    out: dict[tuple[str, str, str], bool] = {}
+    for n, raw in enumerate(lines, 1):
+        line = raw.rstrip("\n")
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        f = [x.strip() for x in line.split("\t")]
+        if len(f) not in (3, 4) or f[0] not in PLATFORMS_OF_IDENTITY or f[1] not in ("address", "name") or not f[2]:
+            raise ValueError(f"identities line {n}: want platform<TAB>address|name<TAB>value[<TAB>work]")
+        if len(f) == 4 and f[3] not in ("", "work"):
+            raise ValueError(f"identities line {n}: the fourth field is 'work' or empty")
+        out[(f[0], f[1], f[2].lower())] = len(f) == 4 and f[3] == "work"
+    return [(p, k, v, w) for (p, k, v), w in out.items()]
+
+
+def load_identities(conn: Connection, rows: list[tuple[str, str, str, bool]]) -> int:
+    """Replace every row of `unified.identities` with `rows` (one transaction with the caller's)."""
+    conn.execute(text("DELETE FROM unified.identities"))
+    for p, k, v, w in rows:
+        conn.execute(
+            text("INSERT INTO unified.identities (platform, kind, value, work) VALUES (:p, :k, :v, :w)"),
+            {"p": p, "k": k, "v": v, "w": w},
+        )
+    return len(rows)

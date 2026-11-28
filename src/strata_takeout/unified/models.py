@@ -1,5 +1,27 @@
-"""Schema `unified` holds only views (see `view.py`), so there are no tables to model; the app exists for its migrations."""
+"""Schema `unified` holds views (see `view.py`) and one small table: `identities`, who "me" is on each platform, which
+`unified.my_writing` joins against. The rows come from a file the job passes to `strata-takeout-unified build --identities`
+(never from this repo), so the code stays free of anyone's addresses or names."""
 
 from omarchy_db import make_base
+from sqlalchemy import Boolean, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
 
 Base = make_base()
+
+
+class Identity(Base):
+    """One way the owner shows up as an author.
+
+    platform  `email` (a mail From), `googlechat`, `facebook`, `instagram`, or `*` for every platform that matches by that kind
+    kind      `address` (compared lower-case with a From address or chat sender e-mail) or `name` (a display name / author,
+              compared lower-case; for mail only a From that has no address and is labelled sent)
+    value     stored lower-case
+    work      rows matched through this identity are work writing (a column of the view, so they can be filtered out)"""
+
+    __tablename__ = "identities"
+    __table_args__ = (UniqueConstraint("platform", "kind", "value"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    platform: Mapped[str] = mapped_column(String(32))
+    kind: Mapped[str] = mapped_column(String(16))
+    value: Mapped[str] = mapped_column(Text)
+    work: Mapped[bool] = mapped_column(Boolean, default=False)

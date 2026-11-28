@@ -22,6 +22,7 @@ link "$VENV/bin/strata-takeout-whatsapp" strata-takeout-whatsapp
 link "$VENV/bin/strata-takeout-facebook" strata-takeout-facebook
 link "$VENV/bin/strata-takeout-instagram" strata-takeout-instagram
 link "$VENV/bin/strata-takeout-googlechat" strata-takeout-googlechat
+link "$VENV/bin/strata-takeout-iphone" strata-takeout-iphone
 link "$VENV/bin/strata-takeout-unified" strata-takeout-unified
 [ -x "$VENV/bin/filecat" ] && link "$VENV/bin/filecat" filecat
 for s in scripts/google/takeout-pull scripts/google/takeout-extract scripts/setup-exports-disk; do link "$HERE/$s" "$(basename "$s")"; done

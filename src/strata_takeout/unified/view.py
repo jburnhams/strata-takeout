@@ -1,4 +1,6 @@
-"""`unified.messages_all`: one row per chat line, post or comment of every platform that is loaded, so a question across WhatsApp, Facebook, Instagram and Google
+"""Cross-platform views: `unified.messages_all` (chat) and `unified.emails_all` (mail, at the end of this file).
+
+`unified.messages_all`: one row per chat line, post or comment of every platform that is loaded, so a question across WhatsApp, Facebook, Instagram and Google
 chat is a single query. A plain view over the platforms' own tables: nothing is copied, the platform tables stay the full-fidelity source, dropping the view loses nothing.
 
 Columns: platform, source (the platform's own source value), account, conversation_id (text), conversation_name, sender, at, text, kind, has_attachment,
@@ -86,4 +88,53 @@ def build(conn: Connection) -> list[str]:
     conn.execute(text("CREATE SCHEMA IF NOT EXISTS unified"))
     conn.execute(text("DROP VIEW IF EXISTS unified.messages_all"))  # a column list may differ from the old one
     conn.execute(text(sql(have)))
+    return have
+
+
+# ---- emails ----------------------------------------------------------------------------------------------------------------------------------------------
+# Every mail source (a Gmail mbox, a gmvault backup, an Outlook .pst, whatever account) is loaded into the one `gmail` schema, told apart by `account` and `source`,
+# so the emails view is a view over `gmail.messages` with the same naming as messages_all where the meaning is the same.
+EMAIL_COLUMNS = (
+    "source, account, account_label, thread_id, message_id, in_reply_to, at, sender, from_addr, from_name, to_addrs, cc_addrs, subject, labels, "
+    "body_text, has_attachment, n_attachments, tier, label, source_id"
+)
+
+EMAILS = """
+SELECT m.source, m.account, a.label::text AS account_label, m.thread_id::text AS thread_id, m.message_id, m.in_reply_to, m.at,
+       coalesce(m.from_name, m.from_addr)::text AS sender, m.from_addr, m.from_name, m.to_addrs, m.cc_addrs, m.subject, m.labels,
+       m.body_text, (m.n_attachments > 0) AS has_attachment, m.n_attachments, m.tier::text AS tier, m.label::text AS label, m.id::text AS source_id
+FROM gmail.messages m
+JOIN gmail.accounts a ON a.id = m.account
+"""
+EMAILS_EMPTY = """
+SELECT NULL::text AS source, NULL::text AS account, NULL::text AS account_label, NULL::text AS thread_id, NULL::text AS message_id, NULL::text AS in_reply_to,
+       NULL::timestamptz AS at, NULL::text AS sender, NULL::text AS from_addr, NULL::text AS from_name, NULL::text AS to_addrs, NULL::text AS cc_addrs,
+       NULL::text AS subject, NULL::text AS labels, NULL::text AS body_text, NULL::boolean AS has_attachment, NULL::integer AS n_attachments,
+       NULL::text AS tier, NULL::text AS label, NULL::text AS source_id
+WHERE false
+"""
+
+
+def emails_present(conn: Connection) -> bool:
+    """Whether the gmail schema (with its messages table) exists right now."""
+    return bool(
+        conn.execute(
+            text("SELECT 1 FROM information_schema.tables WHERE table_schema = 'gmail' AND table_name = 'messages'")
+        ).first()
+    )
+
+
+def emails_sql(have: bool) -> str:
+    body = EMAILS.strip() if have else EMAILS_EMPTY.strip()
+    return f"CREATE OR REPLACE VIEW unified.emails_all WITH (security_invoker = true) AS\n{body}"
+
+
+def build_emails(conn: Connection) -> bool:
+    """(Re)create `unified.emails_all`; returns whether the gmail schema existed (else the view is empty). A no-op when not Postgres."""
+    if conn.dialect.name != "postgresql":
+        return False
+    have = emails_present(conn)
+    conn.execute(text("CREATE SCHEMA IF NOT EXISTS unified"))
+    conn.execute(text("DROP VIEW IF EXISTS unified.emails_all"))
+    conn.execute(text(emails_sql(have)))
     return have

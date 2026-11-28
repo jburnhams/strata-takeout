@@ -27,3 +27,5 @@ select * from unified.messages_all where text ilike '%holiday%' order by at;
 - Postgres only (`security_invoker`: the reader's rights apply, so the per-app schema owners need no grants on each other). The app is `engine = "postgres"`, so its tests (`tests/unit/test_unified.py`) always run on a throwaway Postgres.
 - A plain view is always current but scans the platform tables: fine for filtering by time, account or conversation. If a full scan gets slow, make it a materialized view refreshed after each loader run.
 - Posts and comments (Facebook, Instagram) carry no thread, so their `conversation_id` is `audience:owner`.
+
+The `iphone` part (iMessage/SMS from an iOS backup, source `ios-backup`) joins the same way once schema `iphone` exists; rerun `build`.

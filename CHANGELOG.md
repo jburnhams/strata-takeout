@@ -2,6 +2,14 @@
 
 Newest first, grouped by day. One entry per change, in the same commit or PR as the change.
 
+## 2026-11-28
+
+**PST: header-only messages keep their sender, date and Message-ID (optional extra `[pst]`)**
+An Outlook IMAP-account cache holds only the headers of mail it never downloaded; `readpst` wrote those as bodiless `MAILER-DAEMON` shells with no date, which the loader marked as automated senders. With `libpff-python` installed (`pip install strata-takeout[pst]`) `gmail/pst.py` reads the headers from the named property they live in, drops the matching shell and loads the real header block (offsets above 5,000,000 within the folder's range). Without the extra nothing changes.
+
+**Cross-platform view `unified.emails_all`**
+Second view in the `unified` app, beside `messages_all`: every mail source (Gmail mbox, gmvault backup, Outlook `.pst`, any account) of the `gmail` schema as one list, with `account` and `account_label`, `source`, thread, Message-ID, `at`, `sender` (name, else address), from/to/cc, subject, labels, `body_text` (kept messages), `has_attachment`/`n_attachments`, tier and classifier label, and `source_id` to join back to `gmail.messages`. Nothing is copied. `strata-takeout-unified build` creates both views; with no `gmail` schema the view is empty. Migration `8d41f0a2b6e7`; `docs/unified.md`.
+
 ## 2026-11-27
 
 **Gmail loader: Outlook `.pst` files as a source (`source = pst`)**

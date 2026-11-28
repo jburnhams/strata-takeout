@@ -1,6 +1,7 @@
-"""strata-takeout-unified: the cross-platform view `unified.messages_all` (Postgres only).
+"""strata-takeout-unified: the cross-platform views `unified.messages_all` and `unified.emails_all` (Postgres only).
 
-  build         migrate schema `unified` and (re)create the view over the platform schemas that exist now; run it again after a new platform is loaded
+  build         migrate schema `unified` and (re)create the views (messages_all over the chat schemas that exist now, emails_all over the gmail schema);
+                run it again after a new platform is loaded
   doctor        environment check (strata-python)
 
 The real database needs OMARCHY_DB_LIVE=1."""
@@ -22,7 +23,9 @@ def _build(_: argparse.Namespace) -> int:
     Project.load(__file__, APP).upgrade(engine)
     with engine.begin() as conn:
         have = view.build(conn)
+        mail = view.build_emails(conn)
     print("unified.messages_all over: " + (", ".join(have) or "(no platform loaded yet)"))
+    print("unified.emails_all over: " + ("gmail" if mail else "(gmail not loaded yet)"))
     return 0
 
 

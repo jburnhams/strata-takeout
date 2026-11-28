@@ -29,3 +29,25 @@ select * from unified.messages_all where text ilike '%holiday%' order by at;
 - Posts and comments (Facebook, Instagram) carry no thread, so their `conversation_id` is `audience:owner`.
 
 The `iphone` part (iMessage/SMS from an iOS backup, source `ios-backup`) joins the same way once schema `iphone` exists; rerun `build`.
+
+# Emails (`unified.emails_all`)
+
+All mail sources land in the one `gmail` schema, told apart by `account` and `source` (`mbox`, `gmvault`, `pst`), so `unified.emails_all` is a view over `gmail.messages` joined to `gmail.accounts`; nothing is copied. Created by the same `strata-takeout-unified build`; with no `gmail` schema it is empty (rerun `build` after the first mail load).
+
+| column | meaning |
+|---|---|
+| `source`, `account`, `account_label` | which load and which account the job chose |
+| `thread_id`, `message_id`, `in_reply_to` | threading (`thread_id` only where the export has it) |
+| `at` | UTC time |
+| `sender` | sender name, else address (`from_addr`, `from_name` are the parts) |
+| `to_addrs`, `cc_addrs` | space-separated lower-case addresses |
+| `subject`, `labels` | subject; Gmail labels or the PST folder path |
+| `body_text` | text of kept messages only (null for junk-tier rows, which keep metadata) |
+| `has_attachment`, `n_attachments` | |
+| `tier`, `label` | the rules' tier (`keep`/`other`) and a classifier's verdict if any |
+| `source_id` | `gmail.messages.id` as text, to join back |
+
+```sql
+select account, source, count(*), min(at), max(at) from unified.emails_all group by 1, 2;
+select at, sender, subject from unified.emails_all where subject ilike '%invoice%' order by at;
+```

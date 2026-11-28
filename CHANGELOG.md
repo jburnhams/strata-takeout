@@ -4,6 +4,9 @@ Newest first, grouped by day. One entry per change, in the same commit or PR as 
 
 ## 2026-11-28
 
+**Contacts and calendars from every source in one schema `pim` (`strata-takeout-pim`), and `unified.contacts_all` / `unified.events_all`**
+vCard and iCalendar files (Google Takeout `Contacts/` and `Calendar/`) and Outlook PSTs (through `readpst -cv`) load into `contacts`, `contact_values`, `calendars`, `events` and `event_attendees`, each row keeping its source text in `raw`; group folders of a Takeout are categories of one person, not copies. The two views list `pim` and the `iphone` schema's native contacts and calendar items side by side. Install extra `[pim]`, `migrations_pim/`, `docs/pim.md`.
+
 **claude.ai data export: `strata-takeout-claude` (schema `claude`), and its parts of the unified views**
 `sync ACCOUNT FOLDER` loads an unpacked claude.ai export: chats (`conversations.json`), design chats (`design_chats/`) and Claude Code project threads (`claude_code_cloud/channels/`) as `conversations` and `messages` (role human/assistant/agent/notice, `by_owner` from the one account in `users.json`, text as exported, the whole record in `raw`). Idempotent by the files' size and mtime; a change replaces the account's rows. `unified.messages_all` gains platform `claude` (every turn) and `unified.my_writing` the owner's turns as kind `prompt`. Unit `takeout-claude.service`, started by the inbox unit; `migrations_claude/`, extra `[claude]`, `docs/claude.md`.
 

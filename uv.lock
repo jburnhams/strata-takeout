@@ -1061,6 +1061,10 @@ instagram = [
 pst = [
     { name = "libpff-python" },
 ]
+sms = [
+    { name = "omarchy-db" },
+    { name = "strata-python" },
+]
 unified = [
     { name = "omarchy-db" },
     { name = "strata-python" },
@@ -1098,6 +1102,7 @@ requires-dist = [
     { name = "omarchy-db", marker = "extra == 'gmail'", git = "https://github.com/jburnhams/database?subdirectory=python" },
     { name = "omarchy-db", marker = "extra == 'googlechat'", git = "https://github.com/jburnhams/database?subdirectory=python" },
     { name = "omarchy-db", marker = "extra == 'instagram'", git = "https://github.com/jburnhams/database?subdirectory=python" },
+    { name = "omarchy-db", marker = "extra == 'sms'", git = "https://github.com/jburnhams/database?subdirectory=python" },
     { name = "omarchy-db", marker = "extra == 'unified'", git = "https://github.com/jburnhams/database?subdirectory=python" },
     { name = "omarchy-db", marker = "extra == 'whatsapp'", git = "https://github.com/jburnhams/database?subdirectory=python" },
     { name = "omarchy-db", marker = "extra == 'youtube'", git = "https://github.com/jburnhams/database?subdirectory=python" },
@@ -1107,11 +1112,12 @@ requires-dist = [
     { name = "strata-python", marker = "extra == 'gmail'", git = "https://github.com/jburnhams/strata-python" },
     { name = "strata-python", marker = "extra == 'googlechat'", git = "https://github.com/jburnhams/strata-python" },
     { name = "strata-python", marker = "extra == 'instagram'", git = "https://github.com/jburnhams/strata-python" },
+    { name = "strata-python", marker = "extra == 'sms'", git = "https://github.com/jburnhams/strata-python" },
     { name = "strata-python", marker = "extra == 'unified'", git = "https://github.com/jburnhams/strata-python" },
     { name = "strata-python", marker = "extra == 'whatsapp'", git = "https://github.com/jburnhams/strata-python" },
     { name = "strata-python", marker = "extra == 'youtube'", git = "https://github.com/jburnhams/strata-python" },
 ]
-provides-extras = ["youtube", "whatsapp", "gmail", "facebook", "instagram", "unified", "googlechat", "pst"]
+provides-extras = ["youtube", "whatsapp", "gmail", "facebook", "instagram", "unified", "googlechat", "sms", "pst"]
 
 [package.metadata.requires-dev]
 dev = [

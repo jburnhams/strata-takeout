@@ -50,8 +50,18 @@ FROM googlechat.messages m
 JOIN googlechat.conversations c ON c.id = m.conversation_id
 """
 
+# Phone SMS/MMS backups: the other party's number is the conversation; the name is whatever the backup app had resolved then
+SMS = """
+SELECT 'sms'::text AS platform, m.source, m.account, m.address::text AS conversation_id,
+       coalesce(m.contact_name, m.address)::text AS conversation_name,
+       (CASE WHEN m.from_me THEN 'me' ELSE coalesce(m.contact_name, m.address) END)::text AS sender,
+       m.at, m.body AS text, m.kind::text AS kind, m.has_attachments AS has_attachment, m.key::text AS source_id
+FROM sms.messages m
+"""
+
 PARTS = {
     "whatsapp": WHATSAPP,
+    "sms": SMS,
     "facebook": META.format(schema="facebook"),
     "instagram": META.format(schema="instagram"),
     "googlechat": GOOGLECHAT,

@@ -28,6 +28,8 @@ select * from unified.messages_all where text ilike '%holiday%' order by at;
 - A plain view is always current but scans the platform tables: fine for filtering by time, account or conversation. If a full scan gets slow, make it a materialized view refreshed after each loader run.
 - Posts and comments (Facebook, Instagram) carry no thread, so their `conversation_id` is `audience:owner`.
 
+The `iphone` part (iMessage/SMS from an iOS backup, source `ios-backup`) joins the same way once schema `iphone` exists; rerun `build`.
+
 # Emails (`unified.emails_all`)
 
 All mail sources land in the one `gmail` schema, told apart by `account` and `source` (`mbox`, `gmvault`, `pst`), so `unified.emails_all` is a view over `gmail.messages` joined to `gmail.accounts`; nothing is copied. Created by the same `strata-takeout-unified build`; with no `gmail` schema it is empty (rerun `build` after the first mail load).

@@ -10,7 +10,7 @@ from strata_takeout.unified import view
 
 pytestmark = pytest.mark.db_app("unified")
 
-PLATFORMS = ("whatsapp", "facebook", "instagram", "googlechat")
+PLATFORMS = ("whatsapp", "iphone", "facebook", "instagram", "googlechat")
 
 
 def whatsapp_tables(eng):
@@ -92,6 +92,18 @@ def fill(c):
         )
     c.execute(
         text(
+            "INSERT INTO iphone.chats (account, row_id, guid, identifier, is_group, members) VALUES ('main',1,'g1','+100',false,1)"
+        )
+    )
+    c.execute(
+        text(
+            "INSERT INTO iphone.messages (account, row_id, guid, chat_row, handle, from_me, at, kind, has_attachments) VALUES "
+            "('main',1,'m1',1,'+100',false,'2023-01-01T10:00:00+00','text',false)"
+        )
+    )
+    c.execute(text("UPDATE iphone.messages SET text = 'sms hi'"))
+    c.execute(
+        text(
             "INSERT INTO googlechat.conversations (account, source, ext_id, kind, name, participants, n_messages) VALUES ('main','takeout','DM x','dm',NULL,2,1)"
         )
     )
@@ -127,6 +139,7 @@ def test_view_unions_every_platform():
                     ("facebook", None, "Bob", "my post", "post", False),
                     ("instagram", None, "Bob", "my post", "post", False),
                     ("googlechat", "DM x", "Cy", "yo", "message", True),
+                    ("iphone", "+100", "+100", "sms hi", "text", False),
                 ]
                 assert rows[4]["conversation_id"] == "timeline:"  # a post has no thread: grouped by its audience
                 # source_id joins back to the platform's own row

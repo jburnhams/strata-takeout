@@ -2,6 +2,7 @@
 
   sync [--force]                          every configured account; skips a backup unchanged since the last load
   ingest ACCOUNT TREE [--media DIR ...]   one backup, whether or not it is configured
+  ingest-ios ACCOUNT BACKUP --workdir D [--media D]   one encrypted iOS backup (password from the environment, extra [ios])
   embed [--limit N]                       embed the conversation windows that have no (current) vector (needs a strata-models service)
   search QUERY [-k N]                     the conversation windows closest in meaning to QUERY
   doctor / set                            environment check / settings (strata-python)
@@ -85,6 +86,40 @@ def _run(todo: list[tuple[str, str | None, str, list[str]]], force: bool, embed:
     return 0
 
 
+def _password(a) -> str:
+    if a.password_file:
+        with open(a.password_file) as f:
+            return f.readline().rstrip("\n")
+    pw = os.environ.get(a.password_env)
+    if not pw:
+        raise SystemExit(f"no backup password: set {a.password_env} or pass --password-file")
+    return pw
+
+
+def _ingest_ios(a) -> int:
+    from sqlalchemy.orm import Session
+
+    from .ingest import sync_ios
+
+    lock = open(
+        os.path.join(os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir(), "strata-takeout-whatsapp.lock"), "a+"
+    )
+    pw = _password(a)
+    with file_lock(lock):
+        engine = _engine()
+        with Session(engine) as s, s.begin():
+            res = sync_ios(s, a.account, a.backup, pw, a.media, a.workdir, a.label, a.force)
+        if res is None:
+            print(f"{a.account}: unchanged")
+        elif not res:
+            print(f"{a.account}: no iOS backup or no WhatsApp database in {a.backup}")
+        else:
+            print(f"{a.account}: " + ", ".join(f"{k} {v}" for k, v in res.items()))
+        if a.embed or SETTINGS.get("whatsapp_embed") == "1":
+            _embed(engine, a.account, None, quiet=True)
+    return 0
+
+
 def _embed(engine, account: str | None, limit: int | None, quiet: bool = False) -> int:
     """Embed the windows with no vector yet, committing every group. With `quiet` (after a load) a missing client or a service that is down is not an error."""
     from sqlalchemy.orm import Session
@@ -165,6 +200,23 @@ def main(argv=None) -> int:
             [(a.account, a.label, a.tree, a.media)], a.force, a.embed or SETTINGS.get("whatsapp_embed") == "1"
         )
     )
+    ib = sub.add_parser(
+        "ingest-ios", help="load one encrypted iOS backup (needs the [ios] extra; password from the environment)"
+    )
+    ib.add_argument("account")
+    ib.add_argument("backup", help="the backup folder (holds Manifest.db)")
+    ib.add_argument("--workdir", required=True, help="where the decrypted ChatStorage.sqlite is written")
+    ib.add_argument("--media", help="where WhatsApp's media is decrypted to (kept between runs); without it no media")
+    ib.add_argument(
+        "--password-env",
+        default="STRATA_TAKEOUT_IOS_BACKUP_PASSWORD",
+        help="environment variable holding the backup password",
+    )
+    ib.add_argument("--password-file", help="file holding the password (first line); wins over the variable")
+    ib.add_argument("--label")
+    ib.add_argument("--force", action="store_true")
+    ib.add_argument("--embed", action="store_true")
+    ib.set_defaults(fn=_ingest_ios)
     e = sub.add_parser("embed", help="embed the conversation windows that have no (current) vector")
     e.add_argument("--account")
     e.add_argument("--limit", type=int)

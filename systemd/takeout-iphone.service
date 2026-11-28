@@ -1,0 +1,11 @@
+[Unit]
+Description=Load messages, contacts, calendar and calls from an encrypted iOS backup into the shared database (schema iphone); an unchanged backup is skipped
+OnFailure=notify-failure@%n.service
+
+[Service]
+Type=oneshot
+# Personal values come from a drop-in, never this file: IOS_ACCOUNT, IOS_BACKUP, IOS_PASSWORD_FILE. Started via OnSuccess= of takeout-whatsapp-ios.service.
+ExecStart=%h/.local/bin/strata-takeout-iphone sync $IOS_ACCOUNT $IOS_BACKUP --password-file $IOS_PASSWORD_FILE
+# Real shared Postgres is opt-in (omarchy_db refuses it otherwise); never set it in a shell profile.
+Environment=OMARCHY_DB_LIVE=1
+Nice=10

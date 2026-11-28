@@ -59,9 +59,19 @@ SELECT 'sms'::text AS platform, m.source, m.account, m.address::text AS conversa
 FROM sms.messages m
 """
 
+IPHONE = """
+SELECT 'iphone'::text AS platform, 'ios-backup'::text AS source, m.account, coalesce(c.guid, m.handle, 'unknown')::text AS conversation_id,
+       coalesce(c.display_name, c.identifier, m.handle)::text AS conversation_name,
+       (CASE WHEN m.from_me THEN 'me' ELSE coalesce(m.handle, c.identifier) END)::text AS sender,
+       m.at, m.text AS text, m.kind::text AS kind, m.has_attachments AS has_attachment, m.row_id::text AS source_id
+FROM iphone.messages m
+LEFT JOIN iphone.chats c ON c.account = m.account AND c.row_id = m.chat_row
+"""
+
 PARTS = {
     "whatsapp": WHATSAPP,
     "sms": SMS,
+    "iphone": IPHONE,
     "facebook": META.format(schema="facebook"),
     "instagram": META.format(schema="instagram"),
     "googlechat": GOOGLECHAT,

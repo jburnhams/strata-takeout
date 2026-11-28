@@ -4,7 +4,7 @@ One query across every chat platform: `unified.messages_all` is a plain Postgres
 
 | column | meaning |
 |---|---|
-| `platform` | `whatsapp`, `sms`, `facebook`, `instagram`, `googlechat` |
+| `platform` | `whatsapp`, `sms`, `iphone`, `facebook`, `instagram`, `googlechat` |
 | `source` | the platform's own source value (`takeout`, `gmail`, `gmvault`, a backup, ...) |
 | `account` | the account id the job chose |
 | `conversation_id`, `conversation_name` | the chat/thread (text). WhatsApp: jid and subject or contact name; Facebook/Instagram: thread and title, or for posts and comments `audience:owner` and the owner; Google chat: the conversation row |
@@ -28,6 +28,8 @@ select * from unified.messages_all where text ilike '%holiday%' order by at;
 - A plain view is always current but scans the platform tables: fine for filtering by time, account or conversation. If a full scan gets slow, make it a materialized view refreshed after each loader run.
 - SMS (`sms`): the conversation is the other party's number, the name is the contact name the backup app had at the time (else the number); `source_id` is `sms.messages.key`.
 - Posts and comments (Facebook, Instagram) carry no thread, so their `conversation_id` is `audience:owner`.
+
+The `iphone` part (iMessage/SMS from an iOS backup, source `ios-backup`) joins the same way once schema `iphone` exists; rerun `build`.
 
 # Emails (`unified.emails_all`)
 

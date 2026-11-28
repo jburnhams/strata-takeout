@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily load of WhatsApp from the iOS backup
+
+[Timer]
+OnCalendar=*-*-* 05:10:00
+Persistent=true
+RandomizedDelaySec=10m
+
+[Install]
+WantedBy=timers.target

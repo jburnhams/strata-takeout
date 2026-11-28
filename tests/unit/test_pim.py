@@ -177,7 +177,7 @@ def test_load_dedupes_group_folders_and_is_idempotent(db_session, tree):
 FAKE = """#!{py}
 import os, sys
 out = sys.argv[sys.argv.index("-o") + 1]
-if "-cv" not in sys.argv:
+if "-cv" not in sys.argv or "-e" not in sys.argv:  # without -e readpst writes mbox-style files, not one .vcf/.ics per item
     sys.exit(3)
 for d, name, text in {files!r}:
     os.makedirs(os.path.join(out, "Store", d), exist_ok=True)

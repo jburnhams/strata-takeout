@@ -214,7 +214,7 @@ def sync(
         tmp = tempfile.mkdtemp(prefix="strata-pim-", dir=workdir or None)
         try:
             r = subprocess.run(
-                [readpst, "-q", "-r", "-cv", "-8", "-D", "-o", tmp, path], capture_output=True, text=True
+                [readpst, "-q", "-r", "-e", "-cv", "-8", "-D", "-o", tmp, path], capture_output=True, text=True
             )
             if r.returncode != 0:
                 raise RuntimeError(f"readpst failed ({r.returncode}): {r.stderr.strip()[:300]}")

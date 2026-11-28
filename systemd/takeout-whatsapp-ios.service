@@ -1,6 +1,7 @@
 [Unit]
 Description=Load WhatsApp from an encrypted iOS backup into the shared database (schema whatsapp); an unchanged backup is skipped
 OnFailure=notify-failure@%n.service
+OnSuccess=takeout-iphone.service
 
 [Service]
 Type=oneshot

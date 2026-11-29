@@ -67,6 +67,12 @@ def username(root: Path) -> str | None:
     return None
 
 
+def post_id(link: str | None) -> str | None:
+    """The post a comment belongs to, as the bare id a post row uses (`/r/a/comments/p1/title` -> `p1`), so a post and its replies share a conversation."""
+    m = re.search(r"/comments/([^/?#]+)", link or "")
+    return m.group(1) if m else (link or None)
+
+
 def _raw(r: dict[str, str]) -> str:
     return json.dumps(r, ensure_ascii=False, sort_keys=True)
 
@@ -79,7 +85,7 @@ def messages(root: Path, me: str | None) -> Iterator[dict[str, Any]]:
     for r in rows(root / "comments.csv"):
         yield dict(
             kind="comment", ext_id=r["id"], audience="subreddit", at=when(r.get("date")), by_owner=True, author=me,
-            subreddit=r.get("subreddit") or None, conversation_id=r.get("link") or None, conversation_name=r.get("subreddit") or None,
+            subreddit=r.get("subreddit") or None, conversation_id=post_id(r.get("link")), conversation_name=r.get("subreddit") or None,
             body=r.get("body") or None, permalink=r.get("permalink") or None, parent_ext_id=r.get("parent") or None, raw=_raw(r),
         )  # fmt: skip
     for r in rows(root / "posts.csv"):

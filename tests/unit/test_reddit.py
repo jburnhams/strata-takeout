@@ -86,6 +86,11 @@ def test_readers(export):
         and msgs[("comment", "c1")]["parent_ext_id"] is None
     )
     assert msgs[("comment", "c2")]["parent_ext_id"] == "c1"
+    assert (
+        msgs[("comment", "c1")]["conversation_id"] == "p1"
+        and parse.post_id("p2") == "p2"
+        and parse.post_id(None) is None
+    )
     assert all("ip" not in m["raw"] for m in msgs.values())  # the address never reaches a row
     assert msgs[("dm", "m1")]["by_owner"] and not msgs[("dm", "m2")]["by_owner"]  # /u/ prefix and case ignored
     assert str(msgs[("dm", "m1")]["at"]) == "2026-03-01 00:00:00+00:00"
@@ -113,6 +118,9 @@ def test_sync_is_idempotent(db_session, export):
     res = ingest.sync(db_session, "acct", str(export))
     assert res is not None and res["collection:saved_post"] == 2
     assert ingest.sync(db_session, "acct", str(export / "missing")) == {}
+    assert ingest.sync(db_session, "acct", str(export)) is None
+    res = ingest.sync(db_session, "acct", str(export), username="other")  # a corrected name reloads without --force
+    assert res is not None and db_session.scalar(select(func.count()).select_from(Message).where(Message.by_owner)) == 5
 
 
 def test_cli_accounts():

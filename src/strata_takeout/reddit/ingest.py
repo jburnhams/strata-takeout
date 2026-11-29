@@ -36,6 +36,8 @@ def sync(
         session.add(Account(id=account, label=label, username=me))
         session.flush()
     else:
+        renamed = bool(me and acct.username != me)  # by_owner depends on the name: a changed name reloads
+        force = force or renamed
         acct.label = label or acct.label
         acct.username = me or acct.username
     have = {s.source: (s.size, s.mtime_ns) for s in session.query(Source).filter_by(account=account)}

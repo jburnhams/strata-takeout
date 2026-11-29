@@ -20,8 +20,30 @@ from typing import Any
 
 Row = dict[str, Any]
 
-# Strava names an activity after the time of day and its type until the person renames it.
-STRAVA_AUTO = re.compile(r"(Morning|Lunch|Afternoon|Evening|Night) [A-Za-z ]{2,30}")
+# Strava names an activity after the time of day and its type ("Morning Run") until the person renames it. Only that
+# exact shape is the app's: "Morning walk with friends" is the person's own title (review finding).
+STRAVA_AUTO = re.compile(r"(Morning|Lunch|Afternoon|Evening|Night) (.+)")
+STRAVA_TYPES = {
+    "run",
+    "ride",
+    "swim",
+    "walk",
+    "hike",
+    "workout",
+    "weight training",
+    "yoga",
+    "virtual ride",
+    "virtual run",
+    "e-bike ride",
+}
+
+
+def strava_auto_name(name: str, activity_type: str | None) -> bool:
+    """Whether `name` is the one Strava gave the activity: a time of day and the activity's type."""
+    m = STRAVA_AUTO.fullmatch(name.strip())
+    return m is not None and m.group(2).strip().lower() in STRAVA_TYPES | {(activity_type or "").strip().lower()}
+
+
 STRAVA_DATE = "%b %d, %Y, %I:%M:%S %p"  # "Sep 12, 2021, 7:45:12 AM" (UTC in the export)
 
 
@@ -70,7 +92,7 @@ def strava_activities(path: Path) -> Iterator[Row]:
         for r in csv.DictReader(f):
             name = _text(r.get("Activity Name"))
             yield dict(ext_id=str(r.get("Activity ID") or ""), at=_when(r.get("Activity Date")),
-                       about=_text(r.get("Activity Type")), title=None if name and STRAVA_AUTO.fullmatch(name) else name,
+                       about=_text(r.get("Activity Type")), title=None if name and strava_auto_name(name, r.get("Activity Type")) else name,
                        body=_text(r.get("Activity Description")), note=_text(r.get("Activity Private Note")), rating=None,
                        url=None, raw=json.dumps(r, ensure_ascii=False))  # fmt: skip
 

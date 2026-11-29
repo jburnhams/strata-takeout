@@ -195,3 +195,18 @@ def test_unified_parts_for_posts_and_youtube(exports):
             assert [tuple(r) for r in n] == [("posts", 7), ("youtube", 4)]
         finally:
             eng.dispose()
+
+
+@pytest.mark.parametrize(
+    ("name", "kind", "auto"),
+    [
+        ("Morning Run", "Run", True),
+        ("Evening Ride", "Ride", True),
+        ("Lunch Stand Up Paddling", "Stand Up Paddling", True),  # the activity's own type
+        ("Morning walk with friends", "Walk", False),  # the person's title, though it starts like one
+        ("Night Run to the pier", "Run", False),
+        ("Parkrun", "Run", False),
+    ],
+)
+def test_strava_auto_names(name: str, kind: str, auto: bool) -> None:
+    assert parse.strava_auto_name(name, kind) is auto

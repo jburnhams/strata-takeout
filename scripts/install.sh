@@ -25,5 +25,10 @@ link "$VENV/bin/strata-takeout-googlechat" strata-takeout-googlechat
 link "$VENV/bin/strata-takeout-reddit" strata-takeout-reddit
 link "$VENV/bin/strata-takeout-iphone" strata-takeout-iphone
 link "$VENV/bin/strata-takeout-unified" strata-takeout-unified
+link "$VENV/bin/strata-takeout-pim" strata-takeout-pim
+link "$VENV/bin/strata-takeout-sms" strata-takeout-sms
+link "$VENV/bin/strata-takeout-claude" strata-takeout-claude
+# gmail needs its own extra (strata-models-client); linked only where it was installed
+[ -x "$VENV/bin/strata-takeout-gmail" ] && link "$VENV/bin/strata-takeout-gmail" strata-takeout-gmail
 [ -x "$VENV/bin/filecat" ] && link "$VENV/bin/filecat" filecat
 for s in scripts/google/takeout-pull scripts/google/takeout-extract scripts/setup-exports-disk; do link "$HERE/$s" "$(basename "$s")"; done

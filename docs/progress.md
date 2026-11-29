@@ -29,3 +29,6 @@ The repo is going public (see AGENTS.md): scripts and the inbox no longer defaul
 
 ## 2026-11-29: Reddit export
 `strata-takeout-reddit` loads the CSV export into schema `reddit` (see docs/reddit.md). Decisions: the owner's lines are told by the account name in `statistics.csv`, so no identity file is needed; settings files with personal attributes (IP log, birth date, inferred age/gender, ad preferences) are never opened and `ip` columns are dropped; votes are keyed by exported id because the export truncates permalinks; media is not in the export (links only), so nothing goes to filecat beyond the extracted tree the inbox already catalogues.
+
+## 2026-11-29: install.sh links pim, sms and claude
+`scripts/install.sh` now installs the `pim` extra and links `strata-takeout-pim`, `-sms` and `-claude` (and `-gmail` where its extra is installed); before, these commands were only reachable inside the venv.

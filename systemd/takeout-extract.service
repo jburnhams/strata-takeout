@@ -2,7 +2,7 @@
 Description=Extract finished Google Takeout archives (oldest first), move them to done/
 OnFailure=notify-failure@%n.service
 # a finished extract may bring new YouTube history or a new Facebook, Instagram or Google chat export
-OnSuccess=takeout-youtube.service takeout-facebook.service takeout-instagram.service takeout-googlechat.service takeout-reddit.service
+OnSuccess=takeout-youtube.service takeout-facebook.service takeout-instagram.service takeout-googlechat.service takeout-reddit.service takeout-posts.service
 
 [Service]
 Type=oneshot

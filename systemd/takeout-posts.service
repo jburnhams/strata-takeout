@@ -1,0 +1,12 @@
+[Unit]
+Description=Load reviews and activity notes (Google Maps reviews, Strava activities, Amazon reviews) into the shared database (schema posts); unchanged files are skipped
+OnFailure=notify-failure@%n.service
+
+[Service]
+Type=oneshot
+# Personal values come from a drop-in, never this file: POSTS_ACCOUNT and POSTS_ARGS (e.g. --maps FILE --strava FILE --amazon FOLDER).
+ExecStart=%h/.local/bin/strata-takeout-posts sync $POSTS_ACCOUNT $POSTS_ARGS
+# Real shared Postgres is opt-in (strata_python.db refuses it otherwise); never set it in a shell profile. The shared
+# database's name, STRATA_DB_DATABASE, comes from the deployment's drop-in, never this file.
+Environment=STRATA_DB_LIVE=1
+Nice=10

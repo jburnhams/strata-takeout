@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.11"
 
 [[package]]
@@ -1107,6 +1107,9 @@ ios = [
 pim = [
     { name = "strata-python", extra = ["db"] },
 ]
+posts = [
+    { name = "strata-python", extra = ["db"] },
+]
 pst = [
     { name = "libpff-python" },
 ]
@@ -1156,13 +1159,14 @@ requires-dist = [
     { name = "strata-python", extras = ["db"], marker = "extra == 'instagram'", git = "https://github.com/jburnhams/strata-python" },
     { name = "strata-python", extras = ["db"], marker = "extra == 'ios'", git = "https://github.com/jburnhams/strata-python" },
     { name = "strata-python", extras = ["db"], marker = "extra == 'pim'", git = "https://github.com/jburnhams/strata-python" },
+    { name = "strata-python", extras = ["db"], marker = "extra == 'posts'", git = "https://github.com/jburnhams/strata-python" },
     { name = "strata-python", extras = ["db"], marker = "extra == 'reddit'", git = "https://github.com/jburnhams/strata-python" },
     { name = "strata-python", extras = ["db"], marker = "extra == 'sms'", git = "https://github.com/jburnhams/strata-python" },
     { name = "strata-python", extras = ["db"], marker = "extra == 'unified'", git = "https://github.com/jburnhams/strata-python" },
     { name = "strata-python", extras = ["db"], marker = "extra == 'whatsapp'", git = "https://github.com/jburnhams/strata-python" },
     { name = "strata-python", extras = ["db"], marker = "extra == 'youtube'", git = "https://github.com/jburnhams/strata-python" },
 ]
-provides-extras = ["youtube", "whatsapp", "gmail", "facebook", "instagram", "unified", "ios", "pim", "googlechat", "reddit", "claude", "sms", "pst"]
+provides-extras = ["youtube", "whatsapp", "gmail", "facebook", "instagram", "unified", "ios", "pim", "googlechat", "reddit", "posts", "claude", "sms", "pst"]
 
 [package.metadata.requires-dev]
 dev = [

@@ -76,6 +76,8 @@ facebook	name	My Name
 | `googlechat` | the sender e-mail is an `address` identity (or, with no e-mail, the sender name a `name` identity) |
 | `claude` | the export owner's turns (`by_owner`), kind `prompt`, `source` chat/design/channel, `in_reply_to` the turn they follow |
 | `reddit` | the owner's comments, posts, private messages and chat lines (`by_owner`, from the account name in the export; no identity needed) |
+| `youtube` | all of it is the owner's: comments (`comment`, `in_reply_to` the parent comment), live-chat lines (`chat`), own uploads' descriptions (`post`, title as `subject`); `source_id` is `comment:`/`chat:`/`video:` + account + `:` + the export's id |
+| `posts` | every row (Google Maps reviews, Strava activity notes, Amazon reviews): kind `post`, `detail` the source, `subject` the place, product or activity type |
 | `facebook`, `instagram` | chat lines whose author is a `name` identity; posts and comments with no author (the export leaves the owner's own out) |
 
 | column | meaning |

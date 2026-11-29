@@ -20,6 +20,7 @@ unified = ["strata-python[db]"]       # strata-takeout-unified: the cross-platfo
 ios = ["strata-python[db]", "iphone-backup-decrypt"]   # strata-takeout-whatsapp ingest-ios: decrypts an encrypted iOS backup on the way in
 pim = ["strata-python[db]"]            # strata-takeout-pim: contacts and calendars (vCard, iCalendar, Outlook PST) into the shared database
 googlechat = ["strata-python[db]"]   # strata-takeout-googlechat: Hangouts / Google Chat exports into the shared database
+reddit = ["strata-python[db]"]       # strata-takeout-reddit: a Reddit data export into the shared database
 claude = ["strata-python[db]"]       # strata-takeout-claude: a claude.ai data export into the shared database
 sms = ["strata-python[db]"]          # strata-takeout-sms: phone SMS/MMS backups into the shared database
 pst = ["libpff-python>=20261030"]    # optional, for an Outlook .pst: recovers the headers of header-only messages (gmail/pst.py `stubs`)
@@ -37,6 +38,7 @@ strata-takeout-googlechat = "strata_takeout.googlechat.cli:main"
 strata-takeout-pim = "strata_takeout.pim.cli:main"
 strata-takeout-sms = "strata_takeout.sms.cli:main"
 strata-takeout-claude = "strata_takeout.claude.cli:main"
+strata-takeout-reddit = "strata_takeout.reddit.cli:main"
 strata-takeout-iphone = "strata_takeout.iphone.cli:main"
 strata-takeout-unified = "strata_takeout.unified.cli:main"
 
@@ -189,6 +191,10 @@ migrations = "migrations_instagram"
 [tool.strata-db.apps.googlechat]
 models = "strata_takeout.googlechat.models:Base"
 migrations = "migrations_googlechat"
+
+[tool.strata-db.apps.reddit]
+models = "strata_takeout.reddit.models:Base"
+migrations = "migrations_reddit"
 
 [tool.strata-db.apps.claude]
 models = "strata_takeout.claude.models:Base"

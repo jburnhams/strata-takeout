@@ -4,8 +4,9 @@ OnFailure=notify-failure@%n.service
 
 [Service]
 Type=oneshot
-# Personal values come from a drop-in, never this file: POSTS_ACCOUNT and POSTS_ARGS (e.g. --maps FILE --strava FILE --amazon FOLDER).
-ExecStart=%h/.local/bin/strata-takeout-posts sync $POSTS_ACCOUNT $POSTS_ARGS
+# Personal values come from a drop-in, never this file: POSTS_ACCOUNT, POSTS_MAPS, POSTS_STRAVA, POSTS_AMAZON (a blank one is
+# skipped). ${VAR} keeps a path with spaces as one argument (Takeout's "Maps (your places)"); $VAR would split it.
+ExecStart=%h/.local/bin/strata-takeout-posts sync ${POSTS_ACCOUNT} --maps ${POSTS_MAPS} --strava ${POSTS_STRAVA} --amazon ${POSTS_AMAZON}
 # Real shared Postgres is opt-in (strata_python.db refuses it otherwise); never set it in a shell profile. The shared
 # database's name, STRATA_DB_DATABASE, comes from the deployment's drop-in, never this file.
 Environment=STRATA_DB_LIVE=1

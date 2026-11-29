@@ -4,6 +4,10 @@ Newest first, grouped by day. One entry per change, in the same commit or PR as 
 
 ## 2026-11-29
 
+**takeout-posts.service: one variable per path, so a path with spaces stays one argument**
+Takeout's Maps reviews live under `Maps (your places)/`; the unit's `$POSTS_ARGS` was split on spaces by systemd. It now takes `POSTS_MAPS`, `POSTS_STRAVA` and `POSTS_AMAZON` as `${VAR}` (passed whole; a blank one is an empty argument, which the CLI skips).
+- `systemd/takeout-posts.service`, `docs/posts.md`.
+
 **Reviews and activity notes (`strata-takeout-posts`, schema `posts`) and YouTube in the unified views**
 More of the owner's writing for `unified.my_writing`, from exports already on disk. New app `posts`: `sync ACCOUNT [--maps FILE] [--strava FILE] [--amazon FOLDER]` loads Google Maps reviews (Takeout `Reviews.json`), Strava activity descriptions, names and private notes (`activities.csv`; the app's own names, exactly a time of day and that row's activity type such as "Morning Run", are not kept as titles; a title of the person's that starts the same way is) and Amazon reviews (the newest version of each, from `Retail.CustomerReviews.ReviewsVersions*`), one source at a time, each fingerprinted and replaced on its own.
 - `src/strata_takeout/posts/` (**new**): `models.py` (`accounts`, `sources`, `messages`), `parse.py` (the three readers), `ingest.py`, `cli.py`; `migrations_posts/` (**new**); `pyproject.toml` (extra `posts`, script, `[tool.strata-db.apps.posts]`), `scripts/install.sh` (extra).

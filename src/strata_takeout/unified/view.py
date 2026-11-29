@@ -77,6 +77,15 @@ FROM claude.messages m
 JOIN claude.conversations c ON c.id = m.conversation_id
 """
 
+# Reddit: comments and posts (audience = the subreddit), private messages and chat lines; the owner's lines are `me`
+REDDIT = """
+SELECT 'reddit'::text AS platform, m.kind::text AS source, m.account, coalesce(m.conversation_id, m.ext_id)::text AS conversation_id,
+       coalesce(m.conversation_name, m.subreddit)::text AS conversation_name,
+       (CASE WHEN m.by_owner THEN 'me' ELSE m.author END)::text AS sender, m.at,
+       nullif(concat_ws(E'\\n\\n', m.title, m.body), '') AS text, m.kind::text AS kind, false AS has_attachment, m.id::text AS source_id
+FROM reddit.messages m
+"""
+
 PARTS = {
     "whatsapp": WHATSAPP,
     "sms": SMS,
@@ -85,6 +94,7 @@ PARTS = {
     "instagram": META.format(schema="instagram"),
     "googlechat": GOOGLECHAT,
     "claude": CLAUDE,
+    "reddit": REDDIT,
 }
 EMPTY = """
 SELECT NULL::text AS platform, NULL::text AS source, NULL::text AS account, NULL::text AS conversation_id, NULL::text AS conversation_name,
@@ -356,6 +366,18 @@ JOIN claude.conversations c ON c.id = m.conversation_id
 WHERE m.by_owner
 """
 
+# the owner's comments and posts (kind comment | post, as on Facebook) and the private messages and chat lines they sent
+W_REDDIT = """
+SELECT 'reddit'::text AS platform, m.kind::text AS source, m.account::text AS account,
+       (CASE WHEN m.kind IN ('post', 'comment') THEN m.kind ELSE 'chat' END)::text AS kind, m.kind::text AS detail, false AS work, m.at,
+       coalesce(m.conversation_id, m.ext_id)::text AS conversation_id, coalesce(m.conversation_name, m.subreddit)::text AS conversation_name,
+       m.recipient::text AS recipients, m.title::text AS subject, nullif(concat_ws(E'\\n\\n', m.title, m.body), '') AS text,
+       false AS has_attachment, m.parent_ext_id::text AS in_reply_to,
+       m.id::text AS source_id
+FROM reddit.messages m
+WHERE m.by_owner
+"""
+
 WRITING_PARTS = {
     "gmail": W_EMAIL,
     "whatsapp": W_WHATSAPP,
@@ -365,6 +387,7 @@ WRITING_PARTS = {
     "instagram": W_META.format(schema="instagram"),
     "googlechat": W_GOOGLECHAT,
     "claude": W_CLAUDE,
+    "reddit": W_REDDIT,
 }
 WRITING_EMPTY = """
 SELECT NULL::text AS platform, NULL::text AS source, NULL::text AS account, NULL::text AS kind, NULL::text AS detail, NULL::boolean AS work,

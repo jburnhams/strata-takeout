@@ -1,0 +1,12 @@
+[Unit]
+Description=Load the Reddit data export into the shared database (schema reddit); an unchanged export is skipped
+OnFailure=notify-failure@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/strata-takeout-reddit sync
+# Real shared Postgres is opt-in (strata_python.db refuses it otherwise); never set it in a shell profile. The shared
+# database's name, STRATA_DB_DATABASE, comes from the deployment's drop-in, never this file.
+Environment=STRATA_DB_LIVE=1
+# The accounts come from the job: Environment=STRATA_TAKEOUT_REDDIT_ACCOUNTS=id[:label]=folder (a drop-in, not this file)
+Nice=10

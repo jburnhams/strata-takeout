@@ -1110,6 +1110,9 @@ pim = [
 pst = [
     { name = "libpff-python" },
 ]
+reddit = [
+    { name = "strata-python", extra = ["db"] },
+]
 sms = [
     { name = "strata-python", extra = ["db"] },
 ]
@@ -1153,12 +1156,13 @@ requires-dist = [
     { name = "strata-python", extras = ["db"], marker = "extra == 'instagram'", git = "https://github.com/jburnhams/strata-python" },
     { name = "strata-python", extras = ["db"], marker = "extra == 'ios'", git = "https://github.com/jburnhams/strata-python" },
     { name = "strata-python", extras = ["db"], marker = "extra == 'pim'", git = "https://github.com/jburnhams/strata-python" },
+    { name = "strata-python", extras = ["db"], marker = "extra == 'reddit'", git = "https://github.com/jburnhams/strata-python" },
     { name = "strata-python", extras = ["db"], marker = "extra == 'sms'", git = "https://github.com/jburnhams/strata-python" },
     { name = "strata-python", extras = ["db"], marker = "extra == 'unified'", git = "https://github.com/jburnhams/strata-python" },
     { name = "strata-python", extras = ["db"], marker = "extra == 'whatsapp'", git = "https://github.com/jburnhams/strata-python" },
     { name = "strata-python", extras = ["db"], marker = "extra == 'youtube'", git = "https://github.com/jburnhams/strata-python" },
 ]
-provides-extras = ["youtube", "whatsapp", "gmail", "facebook", "instagram", "unified", "ios", "pim", "googlechat", "claude", "sms", "pst"]
+provides-extras = ["youtube", "whatsapp", "gmail", "facebook", "instagram", "unified", "ios", "pim", "googlechat", "reddit", "claude", "sms", "pst"]
 
 [package.metadata.requires-dev]
 dev = [

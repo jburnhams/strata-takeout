@@ -2,6 +2,16 @@
 
 Newest first, grouped by day. One entry per change, in the same commit or PR as the change.
 
+## 2026-11-29
+
+**Reviews and activity notes (`strata-takeout-posts`, schema `posts`) and YouTube in the unified views**
+More of the owner's writing for `unified.my_writing`, from exports already on disk. New app `posts`: `sync ACCOUNT [--maps FILE] [--strava FILE] [--amazon FOLDER]` loads Google Maps reviews (Takeout `Reviews.json`), Strava activity descriptions, names and private notes (`activities.csv`; the app's own names, exactly a time of day and that row's activity type such as "Morning Run", are not kept as titles; a title of the person's that starts the same way is) and Amazon reviews (the newest version of each, from `Retail.CustomerReviews.ReviewsVersions*`), one source at a time, each fingerprinted and replaced on its own.
+- `src/strata_takeout/posts/` (**new**): `models.py` (`accounts`, `sources`, `messages`), `parse.py` (the three readers), `ingest.py`, `cli.py`; `migrations_posts/` (**new**); `pyproject.toml` (extra `posts`, script, `[tool.strata-db.apps.posts]`), `scripts/install.sh` (extra).
+- `src/strata_takeout/unified/view.py`: parts `posts` and `youtube` in `messages_all` and `my_writing`. YouTube's are the account's comments (`comment`), live-chat lines (`chat`) and its own uploads' descriptions (`post`); `source_id` is `comment:`/`chat:`/`video:` + account + `:` + id, since those ids are strings.
+- `systemd/takeout-posts.service` (**new**), started by `OnSuccess=` of `takeout-inbox` and `takeout-extract`; values from a drop-in.
+- `tests/unit/test_posts.py` (**new**): the readers, per-source idempotent sync, both view parts on a throwaway Postgres; synthetic data only.
+- `docs/posts.md` (**new**), `docs/unified.md`, `AGENTS.md`.
+
 ## 2026-11-28
 
 **Move from omarchy-db to strata_python.db (branch `claude/project-thread-gtobw2`)**

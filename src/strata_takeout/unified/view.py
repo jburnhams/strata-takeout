@@ -86,6 +86,33 @@ SELECT 'reddit'::text AS platform, m.kind::text AS source, m.account, coalesce(m
 FROM reddit.messages m
 """
 
+# YouTube (Takeout): the account's own comments, live-chat lines and the descriptions of its own uploads; all are the
+# owner's. Their ids are strings, so `source_id` is `comment:`/`chat:`/`video:` + account + `:` + the export's id
+# (join back: `youtube.comments WHERE 'comment:' || account || ':' || comment_id = source_id`).
+YOUTUBE = """
+SELECT 'youtube'::text AS platform, 'comment'::text AS source, c.account, coalesce(c.video_id, c.comment_id)::text AS conversation_id,
+       v.title::text AS conversation_name, 'me'::text AS sender, c.created_at AS at, c.text AS text, 'comment'::text AS kind,
+       false AS has_attachment, ('comment:' || c.account || ':' || c.comment_id)::text AS source_id
+FROM youtube.comments c
+LEFT JOIN youtube.videos v ON v.account = c.account AND v.video_id = c.video_id
+UNION ALL
+SELECT 'youtube'::text, 'chat'::text, l.account, coalesce(l.video_id, l.chat_id)::text, NULL::text, 'me'::text, l.created_at, l.text, 'chat'::text,
+       false, ('chat:' || l.account || ':' || l.chat_id)::text
+FROM youtube.live_chats l
+UNION ALL
+SELECT 'youtube'::text, 'video'::text, v.account, v.video_id::text, v.title::text, 'me'::text, coalesce(v.published_at, v.created_at),
+       v.description, 'post'::text, true, ('video:' || v.account || ':' || v.video_id)::text
+FROM youtube.videos v
+"""
+
+# Reviews and activity notes (schema posts: Google Maps, Strava, Amazon); every row is the owner's
+POSTS = """
+SELECT 'posts'::text AS platform, m.source::text AS source, m.account, (m.source || ':' || m.ext_id)::text AS conversation_id,
+       m.about::text AS conversation_name, 'me'::text AS sender, m.at, nullif(concat_ws(E'\\n\\n', m.title, m.body, m.note), '') AS text,
+       m.source::text AS kind, false AS has_attachment, m.id::text AS source_id
+FROM posts.messages m
+"""
+
 PARTS = {
     "whatsapp": WHATSAPP,
     "sms": SMS,
@@ -95,6 +122,8 @@ PARTS = {
     "googlechat": GOOGLECHAT,
     "claude": CLAUDE,
     "reddit": REDDIT,
+    "youtube": YOUTUBE,
+    "posts": POSTS,
 }
 EMPTY = """
 SELECT NULL::text AS platform, NULL::text AS source, NULL::text AS account, NULL::text AS conversation_id, NULL::text AS conversation_name,
@@ -378,6 +407,34 @@ FROM reddit.messages m
 WHERE m.by_owner
 """
 
+# YouTube: comments (`comment`), live-chat lines (`chat`) and own uploads' descriptions (`post`, the title as subject)
+W_YOUTUBE = """
+SELECT 'youtube'::text AS platform, 'comment'::text AS source, c.account::text AS account, 'comment'::text AS kind, 'comment'::text AS detail,
+       false AS work, c.created_at AS at, coalesce(c.video_id, c.comment_id)::text AS conversation_id, v.title::text AS conversation_name,
+       NULL::text AS recipients, NULL::text AS subject, c.text AS text, false AS has_attachment, c.parent_id::text AS in_reply_to,
+       ('comment:' || c.account || ':' || c.comment_id)::text AS source_id
+FROM youtube.comments c
+LEFT JOIN youtube.videos v ON v.account = c.account AND v.video_id = c.video_id
+UNION ALL
+SELECT 'youtube'::text, 'chat'::text, l.account::text, 'chat'::text, 'live-chat'::text, false, l.created_at, coalesce(l.video_id, l.chat_id)::text,
+       NULL::text, NULL::text, NULL::text, l.text, false, NULL::text, ('chat:' || l.account || ':' || l.chat_id)::text
+FROM youtube.live_chats l
+UNION ALL
+SELECT 'youtube'::text, 'video'::text, v.account::text, 'post'::text, 'video-description'::text, false, coalesce(v.published_at, v.created_at),
+       v.video_id::text, v.title::text, NULL::text, v.title::text, v.description, true, NULL::text, ('video:' || v.account || ':' || v.video_id)::text
+FROM youtube.videos v
+"""
+
+# Reviews and activity notes (schema posts): kind `post`, `detail` the source (maps-review, strava-activity, amazon-review),
+# `subject` what it is about (the place, the product, the activity type)
+W_POSTS = """
+SELECT 'posts'::text AS platform, m.source::text AS source, m.account::text AS account, 'post'::text AS kind, m.source::text AS detail,
+       false AS work, m.at, (m.source || ':' || m.ext_id)::text AS conversation_id, m.about::text AS conversation_name, NULL::text AS recipients,
+       m.about::text AS subject, nullif(concat_ws(E'\\n\\n', m.title, m.body, m.note), '') AS text, false AS has_attachment,
+       NULL::text AS in_reply_to, m.id::text AS source_id
+FROM posts.messages m
+"""
+
 WRITING_PARTS = {
     "gmail": W_EMAIL,
     "whatsapp": W_WHATSAPP,
@@ -388,6 +445,8 @@ WRITING_PARTS = {
     "googlechat": W_GOOGLECHAT,
     "claude": W_CLAUDE,
     "reddit": W_REDDIT,
+    "youtube": W_YOUTUBE,
+    "posts": W_POSTS,
 }
 WRITING_EMPTY = """
 SELECT NULL::text AS platform, NULL::text AS source, NULL::text AS account, NULL::text AS kind, NULL::text AS detail, NULL::boolean AS work,

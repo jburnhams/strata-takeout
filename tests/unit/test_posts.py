@@ -75,6 +75,7 @@ def exports(tmp_path):
         ["11", "Sep 12, 2021, 7:45:12 AM", "Morning Run", "Run", "Legs heavy after the hills.", ""],
         ["12", "Oct 3, 2021, 6:10:00 PM", "Canal loop with the dog", "Run", "", "new shoes"],
         ["13", "Oct 4, 2021, 6:10:00 PM", "Evening Ride", "Ride", "", ""],
+        ["14", "Oct 5, 2021, 7:00:00 AM", "Morning walk with friends", "Walk", "", ""],
     )
     amazon = amazon_folder(
         tmp_path / "amazon",
@@ -97,6 +98,7 @@ def test_readers(exports):
         (None, "Legs heavy after the hills.", None, "Run"),  # the app's own name is not the person's
         ("Canal loop with the dog", None, "new shoes", "Run"),
         (None, None, None, "Ride"),
+        ("Morning walk with friends", None, None, "Walk"),  # the person's own title, kept
     ]
     assert runs[0]["at"].isoformat() == "2021-09-12T07:45:12+00:00"
     amazon = list(parse.amazon_reviews(parse.Path(exports["amazon-review"])))
@@ -108,8 +110,8 @@ def test_readers(exports):
 
 def test_sync_is_idempotent_per_source(db_session, exports, tmp_path):
     res = ingest.sync(db_session, "acct", exports, label="Main")
-    assert res == {"maps-review": 2, "strava-activity": 3, "amazon-review": 2}
-    assert db_session.scalar(select(func.count()).select_from(Message)) == 7
+    assert res == {"maps-review": 2, "strava-activity": 4, "amazon-review": 2}
+    assert db_session.scalar(select(func.count()).select_from(Message)) == 8
     assert ingest.sync(db_session, "acct", exports) == {
         "maps-review": None,
         "strava-activity": None,
@@ -188,11 +190,12 @@ def test_unified_parts_for_posts_and_youtube(exports):
                 ("posts", "maps-review", "post", "maps-review", "The Tea Rooms", "Lovely scones, slow service."),
                 ("posts", "strava-activity", "post", "strava-activity", "Run", "Canal loop with the dog\n\nnew shoes"),
                 ("posts", "strava-activity", "post", "strava-activity", "Run", "Legs heavy after the hills."),
+                ("posts", "strava-activity", "post", "strava-activity", "Walk", "Morning walk with friends"),
                 ("youtube", "chat", "chat", "live-chat", None, "hello from Wales"),
                 ("youtube", "comment", "comment", "comment", None, "Great tip, thanks"),
                 ("youtube", "video", "post", "video-description", "Allotment tour", "A walk round the beds in June."),
             ]  # rows without text (a rating only, an app-named ride, an upload with no description) are left out
-            assert [tuple(r) for r in n] == [("posts", 7), ("youtube", 4)]
+            assert [tuple(r) for r in n] == [("posts", 8), ("youtube", 4)]
         finally:
             eng.dispose()
 
@@ -204,6 +207,8 @@ def test_unified_parts_for_posts_and_youtube(exports):
         ("Evening Ride", "Ride", True),
         ("Lunch Stand Up Paddling", "Stand Up Paddling", True),  # the activity's own type
         ("Morning walk with friends", "Walk", False),  # the person's title, though it starts like one
+        ("Morning walk", "Walk", False),  # Strava writes the type as given ("Walk"): a lower-case one is the person's
+        ("Morning Walk", "Hike", False),  # not this row's type
         ("Night Run to the pier", "Run", False),
         ("Parkrun", "Run", False),
     ],

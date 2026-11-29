@@ -12,7 +12,6 @@ nothing here touches the database. Text is kept as exported.
 import csv
 import hashlib
 import json
-import re
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -21,30 +20,14 @@ from typing import Any
 Row = dict[str, Any]
 
 # Strava names an activity after the time of day and its type ("Morning Run") until the person renames it. Only that
-# exact shape is the app's: "Morning walk with friends" is the person's own title (review finding).
-STRAVA_AUTO = re.compile(r"(Morning|Lunch|Afternoon|Evening|Night) (.+)")
-STRAVA_TYPES = {
-    "run",
-    "ride",
-    "swim",
-    "walk",
-    "hike",
-    "workout",
-    "weight training",
-    "yoga",
-    "virtual ride",
-    "virtual run",
-    "e-bike ride",
-}
+# exact name, with the type of the same row, is the app's: "Morning walk with friends" is the person's own (review finding).
+STRAVA_TIMES = ("Morning", "Lunch", "Afternoon", "Evening", "Night")
+STRAVA_DATE = "%b %d, %Y, %I:%M:%S %p"  # "Sep 12, 2021, 7:45:12 AM" (UTC in the export)
 
 
 def strava_auto_name(name: str, activity_type: str | None) -> bool:
-    """Whether `name` is the one Strava gave the activity: a time of day and the activity's type."""
-    m = STRAVA_AUTO.fullmatch(name.strip())
-    return m is not None and m.group(2).strip().lower() in STRAVA_TYPES | {(activity_type or "").strip().lower()}
-
-
-STRAVA_DATE = "%b %d, %Y, %I:%M:%S %p"  # "Sep 12, 2021, 7:45:12 AM" (UTC in the export)
+    """Whether `name` is the one Strava gave the activity: a time of day and exactly the activity's type."""
+    return bool(activity_type) and name.strip() in {f"{t} {activity_type.strip()}" for t in STRAVA_TIMES}
 
 
 def _when(v: Any) -> datetime | None:

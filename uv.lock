@@ -1061,8 +1061,8 @@ source = { git = "https://github.com/jburnhams/strata-models?subdirectory=client
 
 [[package]]
 name = "strata-python"
-version = "0.2.28"
-source = { git = "https://github.com/jburnhams/strata-python#52636a574d56cf4815a044e9d79134a21bbdf245" }
+version = "0.2.30"
+source = { git = "https://github.com/jburnhams/strata-python#382db974f07599f29fd3b58487763621d177532b" }
 dependencies = [
     { name = "fastapi" },
     { name = "pydantic" },

@@ -77,6 +77,15 @@ FROM claude.messages m
 JOIN claude.conversations c ON c.id = m.conversation_id
 """
 
+# xAI (Grok) conversations: one row per response, the owner's side as `me`
+XAI = """
+SELECT 'xai'::text AS platform, coalesce(c.source, 'grok')::text AS source, m.account, c.ext_id::text AS conversation_id, c.name::text AS conversation_name,
+       (CASE WHEN m.by_owner THEN 'me' ELSE 'grok' END)::text AS sender, m.at, m.text AS text, m.role::text AS kind,
+       (m.n_files > 0) AS has_attachment, m.id::text AS source_id
+FROM xai.messages m
+JOIN xai.conversations c ON c.id = m.conversation_id
+"""
+
 # Reddit: comments and posts (audience = the subreddit), private messages and chat lines; the owner's lines are `me`
 REDDIT = """
 SELECT 'reddit'::text AS platform, m.kind::text AS source, m.account, coalesce(m.conversation_id, m.ext_id)::text AS conversation_id,
@@ -122,6 +131,7 @@ PARTS = {
     "googlechat": GOOGLECHAT,
     "claude": CLAUDE,
     "reddit": REDDIT,
+    "xai": XAI,
     "youtube": YOUTUBE,
     "posts": POSTS,
 }
@@ -395,6 +405,16 @@ JOIN claude.conversations c ON c.id = m.conversation_id
 WHERE m.by_owner
 """
 
+# the owner's own turns in conversations with Grok: kind `prompt`, like the Claude turns
+W_XAI = """
+SELECT 'xai'::text AS platform, coalesce(c.source, 'grok')::text AS source, m.account::text AS account, 'prompt'::text AS kind, m.role::text AS detail,
+       false AS work, m.at, c.ext_id::text AS conversation_id, c.name::text AS conversation_name, NULL::text AS recipients,
+       NULL::text AS subject, m.text AS text, (m.n_files > 0) AS has_attachment, m.parent_ext_id::text AS in_reply_to, m.id::text AS source_id
+FROM xai.messages m
+JOIN xai.conversations c ON c.id = m.conversation_id
+WHERE m.by_owner
+"""
+
 # the owner's comments and posts (kind comment | post, as on Facebook) and the private messages and chat lines they sent
 W_REDDIT = """
 SELECT 'reddit'::text AS platform, m.kind::text AS source, m.account::text AS account,
@@ -445,6 +465,7 @@ WRITING_PARTS = {
     "googlechat": W_GOOGLECHAT,
     "claude": W_CLAUDE,
     "reddit": W_REDDIT,
+    "xai": W_XAI,
     "youtube": W_YOUTUBE,
     "posts": W_POSTS,
 }

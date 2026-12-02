@@ -2,7 +2,7 @@
 Description=Ingest export archives dropped into the takeouts inbox (extract, catalogue, file the zip)
 OnFailure=notify-failure@%n.service
 # a finished extract may bring new YouTube history or a new Facebook, Instagram or Google chat export
-OnSuccess=takeout-youtube.service takeout-facebook.service takeout-instagram.service takeout-googlechat.service takeout-reddit.service takeout-claude.service takeout-posts.service
+OnSuccess=takeout-youtube.service takeout-facebook.service takeout-instagram.service takeout-googlechat.service takeout-reddit.service takeout-claude.service takeout-xai.service takeout-posts.service
 
 [Service]
 Type=oneshot

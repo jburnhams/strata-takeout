@@ -1,10 +1,10 @@
 # Cross-platform views (`unified.messages_all`, `emails_all`, `my_writing`)
 
-One query across every chat platform: `unified.messages_all` is a plain Postgres view, a `UNION ALL` with one `SELECT` per loaded platform schema (`whatsapp`, `sms`, `facebook`, `instagram`, `googlechat`, `claude`, `reddit`). **Nothing is copied**: each platform keeps its own tables with all its data, the view only maps the common fields, and dropping it loses nothing.
+One query across every chat platform: `unified.messages_all` is a plain Postgres view, a `UNION ALL` with one `SELECT` per loaded platform schema (`whatsapp`, `sms`, `facebook`, `instagram`, `googlechat`, `claude`, `reddit`, `xai`). **Nothing is copied**: each platform keeps its own tables with all its data, the view only maps the common fields, and dropping it loses nothing.
 
 | column | meaning |
 |---|---|
-| `platform` | `whatsapp`, `sms`, `iphone`, `facebook`, `instagram`, `googlechat`, `reddit` |
+| `platform` | `whatsapp`, `sms`, `iphone`, `facebook`, `instagram`, `googlechat`, `reddit`, `xai` |
 | `source` | the platform's own source value (`takeout`, `gmail`, `gmvault`, a backup, ...) |
 | `account` | the account id the job chose |
 | `conversation_id`, `conversation_name` | the chat/thread (text). WhatsApp: jid and subject or contact name; Facebook/Instagram: thread and title, or for posts and comments `audience:owner` and the owner; Google chat: the conversation row |
@@ -75,6 +75,7 @@ facebook	name	My Name
 | `whatsapp`, `iphone`, `sms` | `from_me` |
 | `googlechat` | the sender e-mail is an `address` identity (or, with no e-mail, the sender name a `name` identity) |
 | `claude` | the export owner's turns (`by_owner`), kind `prompt`, `source` chat/design/channel, `in_reply_to` the turn they follow |
+| `xai` | the owner's turns in Grok conversations (`by_owner`), kind `prompt` |
 | `reddit` | the owner's comments, posts, private messages and chat lines (`by_owner`, from the account name in the export; no identity needed) |
 | `youtube` | all of it is the owner's: comments (`comment`, `in_reply_to` the parent comment), live-chat lines (`chat`), own uploads' descriptions (`post`, title as `subject`); `source_id` is `comment:`/`chat:`/`video:` + account + `:` + the export's id |
 | `posts` | every row (Google Maps reviews, Strava activity notes, Amazon reviews): kind `post`, `detail` the source, `subject` the place, product or activity type |

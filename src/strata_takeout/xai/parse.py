@@ -16,8 +16,9 @@ ASSETS = "prod-mc-asset-server"
 
 
 def backend(root: Path) -> Path | None:
-    """The conversations file anywhere under the export folder (the archive nests it under a few directories)."""
-    return next(iter(sorted(root.rglob(BACKEND))), None)
+    """The conversations file anywhere under the export folder (the archive nests it under a few directories). When successive exports
+    were unpacked into the same folder, the newest one (by modification time, then path) is the export."""
+    return max(root.rglob(BACKEND), key=lambda p: (p.stat().st_mtime_ns, str(p)), default=None)
 
 
 def files(root: Path) -> list[Path]:

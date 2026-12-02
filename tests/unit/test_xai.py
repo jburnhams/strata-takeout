@@ -68,6 +68,16 @@ def test_readers(export):
     assert "prod-mc-auth-mgmt-api.json" not in {p.name for p in parse.files(export)}  # never read
 
 
+def test_newest_export_wins(export):
+    old = export / "ttl" / "30d" / "export_data" / "u0"
+    old.mkdir(parents=True)
+    (old / "prod-grok-backend.json").write_text('{"conversations": []}')
+    os.utime(old / "prod-grok-backend.json", ns=(1, 1))
+    assert parse.backend(export).parent.name == "u1"
+    os.utime(parse.backend(export), ns=(0, 1))
+    assert parse.backend(export).parent.name == "u0"
+
+
 def test_sync_is_idempotent(db_session, export):
     res = ingest.sync(db_session, "acct", str(export), label="Main")
     assert res == {"conversations": 2, "human": 2, "assistant": 1, "media_posts": 1, "assets": 1}

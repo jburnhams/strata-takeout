@@ -32,3 +32,6 @@ The repo is going public (see AGENTS.md): scripts and the inbox no longer defaul
 
 ## 2026-11-29: install.sh links pim, sms and claude
 `scripts/install.sh` now installs the `pim` extra and links `strata-takeout-pim`, `-sms` and `-claude` (and `-gmail` where its extra is installed); before, these commands were only reachable inside the venv.
+
+## 2026-12-02: xAI (Grok) export
+`strata-takeout-xai` loads the conversations of an xAI data export into schema `xai` (see docs/xai.md). Decisions: only the Grok backend file and the asset folder names are read (the account-management file holds e-mail, birth date, session IPs and locations, API-key records; billing is empty); responses keep their whole record in `raw`; asset bytes stay in the tree.

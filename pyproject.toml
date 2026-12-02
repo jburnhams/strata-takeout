@@ -22,6 +22,7 @@ pim = ["strata-python[db]"]            # strata-takeout-pim: contacts and calend
 googlechat = ["strata-python[db]"]   # strata-takeout-googlechat: Hangouts / Google Chat exports into the shared database
 reddit = ["strata-python[db]"]       # strata-takeout-reddit: a Reddit data export into the shared database
 posts = ["strata-python[db]"]        # strata-takeout-posts: Google Maps reviews, Strava activity notes and Amazon reviews into the shared database
+xai = ["strata-python[db]"]          # strata-takeout-xai: an xAI (Grok) data export into the shared database
 claude = ["strata-python[db]"]       # strata-takeout-claude: a claude.ai data export into the shared database
 sms = ["strata-python[db]"]          # strata-takeout-sms: phone SMS/MMS backups into the shared database
 pst = ["libpff-python>=20261030"]    # optional, for an Outlook .pst: recovers the headers of header-only messages (gmail/pst.py `stubs`)
@@ -39,6 +40,7 @@ strata-takeout-googlechat = "strata_takeout.googlechat.cli:main"
 strata-takeout-pim = "strata_takeout.pim.cli:main"
 strata-takeout-sms = "strata_takeout.sms.cli:main"
 strata-takeout-claude = "strata_takeout.claude.cli:main"
+strata-takeout-xai = "strata_takeout.xai.cli:main"
 strata-takeout-posts = "strata_takeout.posts.cli:main"
 strata-takeout-reddit = "strata_takeout.reddit.cli:main"
 strata-takeout-iphone = "strata_takeout.iphone.cli:main"
@@ -201,6 +203,10 @@ migrations = "migrations_reddit"
 [tool.strata-db.apps.posts]
 models = "strata_takeout.posts.models:Base"
 migrations = "migrations_posts"
+[tool.strata-db.apps.xai]
+models = "strata_takeout.xai.models:Base"
+migrations = "migrations_xai"
+
 [tool.strata-db.apps.claude]
 models = "strata_takeout.claude.models:Base"
 migrations = "migrations_claude"

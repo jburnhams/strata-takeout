@@ -62,6 +62,7 @@ def test_readers(export):
         parse.when("bad") is None
         and parse.when(None) is None
         and parse.when(True) is None
+        and parse.when(ms(0)) is None
         and parse.when({"$date": 5000}).second == 5
     )
     assert "prod-mc-auth-mgmt-api.json" not in {p.name for p in parse.files(export)}  # never read

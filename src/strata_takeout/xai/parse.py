@@ -37,6 +37,8 @@ def when(v: Any) -> datetime | None:
     if isinstance(v, bool) or v is None:
         return None
     if isinstance(v, int | float) or (isinstance(v, str) and v.lstrip("-").isdigit()):
+        if int(v) <= 0:  # the export writes 0 for an unknown time
+            return None
         try:
             return datetime.fromtimestamp(int(v) / 1000, UTC)
         except (ValueError, OverflowError, OSError):

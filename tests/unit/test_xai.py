@@ -74,7 +74,7 @@ def test_newest_export_wins(export):
     (old / "prod-grok-backend.json").write_text('{"conversations": []}')
     os.utime(old / "prod-grok-backend.json", ns=(1, 1))
     assert parse.backend(export).parent.name == "u1"
-    os.utime(parse.backend(export), ns=(0, 1))
+    os.utime(parse.backend(export), ns=(0, 0))
     assert parse.backend(export).parent.name == "u0"
 
 

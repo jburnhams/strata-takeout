@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-CHATS = "conversations-*.json"
+CHATS = "conversations*.json"
 CODEX = "codex-*.json"
 TEXT_TYPES = ("text", "multimodal_text")
 

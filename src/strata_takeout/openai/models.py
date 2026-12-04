@@ -42,7 +42,7 @@ class Account(Base):
 class Source(Base):
     __tablename__ = "sources"
     account: Mapped[str] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
-    source: Mapped[str] = mapped_column(String(255), primary_key=True)  # the export file, relative to the export folder
+    source: Mapped[str] = mapped_column(Text, primary_key=True)  # the export file, relative to the export folder
     size: Mapped[int] = mapped_column(BigInteger)
     mtime_ns: Mapped[int] = mapped_column(BigInteger)
     rows: Mapped[int] = mapped_column(Integer)

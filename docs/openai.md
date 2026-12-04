@@ -1,6 +1,6 @@
 # ChatGPT (OpenAI) data export (`strata-takeout-openai`, schema `openai`)
 
-The chats and Codex tasks of an OpenAI data export (ChatGPT > Settings > Data controls > Export; the zip unpacked by the inbox), kept in the export's own shape. Chats are chats: a `conversations` row each, its `messages` the whole tree (every branch, with the parent link). Codex coding sessions are `tasks` with their `turns`. The cross-platform view is `unified.messages_all` (platform `openai`, source `chatgpt`, text messages only) and `unified.my_writing` (the owner's chat turns, kind `prompt`). Codex tasks are not in the unified views.
+The chats and Codex tasks of an OpenAI data export (ChatGPT > Settings > Data controls > Export; the zip unpacked by the inbox), kept in the export's own shape. Chats are chats: a `conversations` row each, its `messages` the whole tree (every branch, with the parent link). Codex coding sessions are `tasks` with their `turns`. The cross-platform view is `unified.messages_all` (platform `openai`, source `chatgpt`, text-bearing user and assistant messages only) and `unified.my_writing` (the owner's chat turns, kind `prompt`). Codex tasks are not in the unified views.
 
 ```
 strata-takeout-openai sync ACCOUNT FOLDER [--label L] [--force]

@@ -90,11 +90,12 @@ def test_sync_idempotent(db_session, export):
     assert db_session.scalar(select(func.count()).select_from(Conversation)) == 2
     assert db_session.scalar(select(func.count()).select_from(Task)) == 1
     assert db_session.scalar(select(func.count()).select_from(Turn)) == 2
-    f = parse.files(export)[0]
+    f = next(p for p in parse.files(export) if p.name.startswith("conversations"))
     f.write_text(f.read_text().replace("Plan", "Plan!"))
     os.utime(f, ns=(1, 2))
     assert ingest.sync(db_session, "acct", str(export)) is not None
     db_session.commit()
+    assert db_session.scalar(select(Conversation.title).where(Conversation.ext_id == "c1")) == "Plan!"
     assert db_session.scalar(select(func.count()).select_from(Message)) == 6
 
 

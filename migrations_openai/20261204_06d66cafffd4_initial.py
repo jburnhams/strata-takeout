@@ -1,8 +1,8 @@
 """initial
 
-Revision ID: da34294c7662
+Revision ID: 06d66cafffd4
 Revises: 
-Create Date: 2026-12-04 01:09:30.461550
+Create Date: 2026-12-04 01:33:16.843588
 
 """
 from typing import Sequence, Union
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = 'da34294c7662'
+revision: str = '06d66cafffd4'
 down_revision: Union[str, Sequence[str], None] = None
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
@@ -43,7 +43,7 @@ def upgrade() -> None:
     )
     op.create_table('sources',
     sa.Column('account', sa.String(length=32), nullable=False),
-    sa.Column('source', sa.String(length=255), nullable=False),
+    sa.Column('source', sa.Text(), nullable=False),
     sa.Column('size', sa.BigInteger(), nullable=False),
     sa.Column('mtime_ns', sa.BigInteger(), nullable=False),
     sa.Column('rows', sa.Integer(), nullable=False),

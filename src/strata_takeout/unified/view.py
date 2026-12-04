@@ -86,6 +86,16 @@ FROM xai.messages m
 JOIN xai.conversations c ON c.id = m.conversation_id
 """
 
+# ChatGPT chats: one row per message with text (both sides of every branch), the owner's side as `me`
+OPENAI = """
+SELECT 'openai'::text AS platform, 'chatgpt'::text AS source, m.account, c.ext_id::text AS conversation_id, c.title::text AS conversation_name,
+       (CASE WHEN m.by_owner THEN 'me' ELSE 'chatgpt' END)::text AS sender, m.at, m.text AS text, m.role::text AS kind,
+       (m.n_files > 0) AS has_attachment, m.id::text AS source_id
+FROM openai.messages m
+JOIN openai.conversations c ON c.id = m.conversation_id
+WHERE m.role IN ('user', 'assistant') AND m.text IS NOT NULL
+"""
+
 # Reddit: comments and posts (audience = the subreddit), private messages and chat lines; the owner's lines are `me`
 REDDIT = """
 SELECT 'reddit'::text AS platform, m.kind::text AS source, m.account, coalesce(m.conversation_id, m.ext_id)::text AS conversation_id,
@@ -132,6 +142,7 @@ PARTS = {
     "claude": CLAUDE,
     "reddit": REDDIT,
     "xai": XAI,
+    "openai": OPENAI,
     "youtube": YOUTUBE,
     "posts": POSTS,
 }
@@ -415,6 +426,16 @@ JOIN xai.conversations c ON c.id = m.conversation_id
 WHERE m.by_owner
 """
 
+# the owner's own turns in ChatGPT chats: kind `prompt`, like the Claude and Grok turns
+W_OPENAI = """
+SELECT 'openai'::text AS platform, 'chatgpt'::text AS source, m.account::text AS account, 'prompt'::text AS kind, m.role::text AS detail,
+       false AS work, m.at, c.ext_id::text AS conversation_id, c.title::text AS conversation_name, NULL::text AS recipients,
+       NULL::text AS subject, m.text AS text, (m.n_files > 0) AS has_attachment, m.parent_ext_id::text AS in_reply_to, m.id::text AS source_id
+FROM openai.messages m
+JOIN openai.conversations c ON c.id = m.conversation_id
+WHERE m.by_owner AND m.text IS NOT NULL
+"""
+
 # the owner's comments and posts (kind comment | post, as on Facebook) and the private messages and chat lines they sent
 W_REDDIT = """
 SELECT 'reddit'::text AS platform, m.kind::text AS source, m.account::text AS account,
@@ -466,6 +487,7 @@ WRITING_PARTS = {
     "claude": W_CLAUDE,
     "reddit": W_REDDIT,
     "xai": W_XAI,
+    "openai": W_OPENAI,
     "youtube": W_YOUTUBE,
     "posts": W_POSTS,
 }

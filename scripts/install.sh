@@ -8,7 +8,7 @@ set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd); FC=${STRATA_FILECAT:-$HERE/../strata-filecat}
 VENV=${STRATA_VENV:-$HOME/.local/share/strata/venv}; BIN=${BIN:-$HOME/.local/bin}
 [ -d "$VENV" ] || uv venv -q "$VENV"
-args=(-e "$HERE[youtube,whatsapp,ios,facebook,instagram,googlechat,unified,sms,claude,xai,reddit,posts]"); [ -d "$FC" ] && args+=(-e "$FC") || echo "note: $FC not found: filecat is not installed (strata-filecat is optional)" >&2
+args=(-e "$HERE[youtube,whatsapp,ios,facebook,instagram,googlechat,unified,sms,claude,xai,reddit,posts,openai]"); [ -d "$FC" ] && args+=(-e "$FC") || echo "note: $FC not found: filecat is not installed (strata-filecat is optional)" >&2
 # filecat's database layer, omarchy-db, is in the public repo jburnhams/database (not on PyPI): from GitHub main, not
 # from a local clone whose branch other work may switch. Needed before filecat's code that imports it.
 [ -d "$FC" ] && args=("omarchy-db @ git+https://github.com/jburnhams/database@main#subdirectory=python" "${args[@]}")
@@ -29,6 +29,7 @@ link "$VENV/bin/strata-takeout-pim" strata-takeout-pim
 link "$VENV/bin/strata-takeout-sms" strata-takeout-sms
 link "$VENV/bin/strata-takeout-claude" strata-takeout-claude
 link "$VENV/bin/strata-takeout-xai" strata-takeout-xai
+link "$VENV/bin/strata-takeout-openai" strata-takeout-openai
 # gmail needs its own extra (strata-models-client); linked only where it was installed
 [ -x "$VENV/bin/strata-takeout-gmail" ] && link "$VENV/bin/strata-takeout-gmail" strata-takeout-gmail
 [ -x "$VENV/bin/filecat" ] && link "$VENV/bin/filecat" filecat

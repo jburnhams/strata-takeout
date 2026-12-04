@@ -2,6 +2,12 @@
 
 Newest first, grouped by day. One entry per change, in the same commit or PR as the change.
 
+## 2026-12-04
+
+**ChatGPT (OpenAI) export loader (`strata-takeout-openai`, schema `openai`)**
+Chats (`conversations-*.json`, every branch of each tree) and Codex tasks (`codex-*.json`) of a ChatGPT data export into schema `openai`, idempotent like the xAI loader (fingerprints in `sources`). The owner's chat turns join `unified.my_writing` and every text message joins `unified.messages_all` (platform `openai`). Codex tasks stay in their own tables. Account and settings files, the rendered `index.html` and attachments are not read.
+- `src/strata_takeout/openai/`, `migrations_openai/`, `tests/unit/test_openai.py`, `systemd/takeout-openai.service` (triggered by the inbox), `docs/openai.md`, `src/strata_takeout/unified/view.py`.
+
 ## 2026-11-29
 
 **takeout-posts.service: one variable per path, so a path with spaces stays one argument**

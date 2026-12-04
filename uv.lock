@@ -1104,6 +1104,9 @@ ios = [
     { name = "iphone-backup-decrypt" },
     { name = "strata-python", extra = ["db"] },
 ]
+openai = [
+    { name = "strata-python", extra = ["db"] },
+]
 pim = [
     { name = "strata-python", extra = ["db"] },
 ]
@@ -1161,6 +1164,7 @@ requires-dist = [
     { name = "strata-python", extras = ["db"], marker = "extra == 'googlechat'", git = "https://github.com/jburnhams/strata-python" },
     { name = "strata-python", extras = ["db"], marker = "extra == 'instagram'", git = "https://github.com/jburnhams/strata-python" },
     { name = "strata-python", extras = ["db"], marker = "extra == 'ios'", git = "https://github.com/jburnhams/strata-python" },
+    { name = "strata-python", extras = ["db"], marker = "extra == 'openai'", git = "https://github.com/jburnhams/strata-python" },
     { name = "strata-python", extras = ["db"], marker = "extra == 'pim'", git = "https://github.com/jburnhams/strata-python" },
     { name = "strata-python", extras = ["db"], marker = "extra == 'posts'", git = "https://github.com/jburnhams/strata-python" },
     { name = "strata-python", extras = ["db"], marker = "extra == 'reddit'", git = "https://github.com/jburnhams/strata-python" },
@@ -1170,7 +1174,7 @@ requires-dist = [
     { name = "strata-python", extras = ["db"], marker = "extra == 'xai'", git = "https://github.com/jburnhams/strata-python" },
     { name = "strata-python", extras = ["db"], marker = "extra == 'youtube'", git = "https://github.com/jburnhams/strata-python" },
 ]
-provides-extras = ["youtube", "whatsapp", "gmail", "facebook", "instagram", "unified", "ios", "pim", "googlechat", "reddit", "posts", "xai", "claude", "sms", "pst"]
+provides-extras = ["youtube", "whatsapp", "gmail", "facebook", "instagram", "unified", "ios", "pim", "googlechat", "reddit", "posts", "xai", "openai", "claude", "sms", "pst"]
 
 [package.metadata.requires-dev]
 dev = [

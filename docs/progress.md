@@ -35,3 +35,6 @@ The repo is going public (see AGENTS.md): scripts and the inbox no longer defaul
 
 ## 2026-12-02: xAI (Grok) export
 `strata-takeout-xai` loads the conversations of an xAI data export into schema `xai` (see docs/xai.md). Decisions: only the Grok backend file and the asset folder names are read (the account-management file holds e-mail, birth date, session IPs and locations, API-key records; billing is empty); responses keep their whole record in `raw`; asset bytes stay in the tree.
+
+## 2026-12-04: ChatGPT (OpenAI) export
+`strata-takeout-openai` loads the chats and Codex tasks of a ChatGPT data export into schema `openai` (see docs/openai.md). Decisions: chats stored as chats (every branch, parent links kept); only text parts feed the unified views; Codex tasks kept in their own tables, not in the unified views; account, settings, the rendered `index.html` and attachments not read. Not yet: loaded into the live database (waiting on approval), the drop-in with the account and folder.

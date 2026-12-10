@@ -12,6 +12,7 @@ from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.orm import Session
 
 from strata_takeout.gmail import gmvault as gmvault_items
+from strata_takeout.transactions import release
 
 from . import parse
 from .models import Account, Attachment, Conversation, Member, Message, Source
@@ -189,6 +190,7 @@ def sync_input(
     sig = (path, size, mtime)
     if not force and row and (row.path, row.size, row.mtime_ns) == sig:
         return None
+    release(session)  # the mbox or tree is read for minutes: end the read transaction first (transactions.py)
     n = loader()
     now = datetime.now(UTC)
     if row is None:
@@ -233,7 +235,7 @@ def sync(
                 "gmail",
                 mbox,
                 stat_of([mbox]),
-                lambda: load_mail_chats(session, account, "gmail", parse.gmail_mbox(mbox)),
+                lambda: load_mail_chats(session, account, "gmail", list(parse.gmail_mbox(mbox))),  # read first, so no transaction is open while it scans
                 force,
             )
             continue

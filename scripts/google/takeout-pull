@@ -1,5 +1,5 @@
 #!/bin/bash
-# takeout-pull: move finished Google Takeout files from Drive to local disks, deleting them from Drive.
+# takeout-pull: copy finished Google Takeout files from Drive to local disks; Drive copies are deleted by takeout-extract once extracted.
 #   takeout-pull [--files] [--dry-run]     (default: archives; --files: the non-archives)
 # Drive "Takeout" folder (remote gdrive:, full-drive scope) is split in two independent jobs (own lock, own systemd unit/timer),
 # so a few huge videos never hold up the zips; total parallel transfers = FILE_TRANSFERS (1) + TRANSFERS (10) = 11:
@@ -7,7 +7,7 @@
 #   default: archives (.zip .tgz .tar)  -> staged on the NVMe in $STAGE (outside backups, not tmpfs),
 #      in batches of at most BATCH (soft cutoff), each sized to what is free above MIN_FREE_GB (minus ~5 GB of in-flight margin per stream). takeout-extract (own timer)
 #      extracts them oldest export first onto the exports disk and moves each archive to done/, which frees the stage.
-# `rclone move` deletes each Drive file only after the copy is verified (size + hash); --drive-use-trash=false so the space
+# Archives are copied (rclone copy verifies size + hash), and takeout-extract deletes the Drive copy after a clean extract. --drive-use-trash=false so the space
 # is freed on Drive at once. Files younger than MIN_AGE are skipped (Takeout may still be writing them).
 # Doc: README.md and docs/platforms.md
 set -uo pipefail
@@ -81,9 +81,11 @@ else
     ex=$(mktemp); for m in "$PEND"/*; do [ -e "$m" ] && basename "$m"; done > "$ex"
     rc_copy "$REMOTE" "$STAGE" --exclude-from "$ex" --exclude "bad/**" "${ARCH[@]}" --max-transfer "${bgb}G" --cutoff-mode soft "${CCOMMON[@]}"
     r=$?; rm -f "$ex"; [ $r = 0 ] || [ $r = 8 ] || { echo "rclone copy (archives) failed rc=$r" >&2; rc=1; }   # 8 = batch limit reached: normal
-    rclone lsf "$REMOTE" --files-only 2>/dev/null | while IFS= read -r n; do
-      case "$n" in *.zip|*.tgz|*.tar.gz|*.tar) [ -e "$STAGE/$n" ] && [ ! -e "$PEND/$n" ] && printf '%s\n' "$REMOTE/$n" > "$PEND/$n" ;; esac
-    done
+    if [ ${#DRY[@]} -eq 0 ]; then   # a dry run copies nothing, so it writes no markers
+      rclone lsf "$REMOTE" --files-only 2>/dev/null | while IFS= read -r n; do
+        case "$n" in *.zip|*.tgz|*.tar.gz|*.tar) [ -e "$STAGE/$n" ] && [ ! -e "$PEND/$n" ] && printf '%s\n' "$REMOTE/$n" > "$PEND/$n" ;; esac
+      done
+    fi
   fi
 fi
 nd=$(grep -o "[^ ]*: Duplicate object found" "$DUPES" | sort -u | wc -l); [ "$nd" -gt 0 ] && echo "$nd same-named duplicate file(s) on Drive skipped (still there): rclone dedupe --dedupe-mode list $REMOTE"

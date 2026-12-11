@@ -79,7 +79,7 @@ else
     # (.drive-pending/NAME holding its Drive path) says what to delete then; archives already copied are not copied again.
     PEND="$ROOT/.drive-pending"; mkdir -p "$PEND"
     ex=$(mktemp); for m in "$PEND"/*; do [ -e "$m" ] && basename "$m"; done > "$ex"
-    rc_copy "$REMOTE" "$STAGE" --exclude-from "$ex" "${ARCH[@]}" --max-transfer "${bgb}G" --cutoff-mode soft "${CCOMMON[@]}"
+    rc_copy "$REMOTE" "$STAGE" --exclude-from "$ex" --exclude "bad/**" "${ARCH[@]}" --max-transfer "${bgb}G" --cutoff-mode soft "${CCOMMON[@]}"
     r=$?; rm -f "$ex"; [ $r = 0 ] || [ $r = 8 ] || { echo "rclone copy (archives) failed rc=$r" >&2; rc=1; }   # 8 = batch limit reached: normal
     rclone lsf "$REMOTE" --files-only 2>/dev/null | while IFS= read -r n; do
       case "$n" in *.zip|*.tgz|*.tar.gz|*.tar) [ -e "$STAGE/$n" ] && [ ! -e "$PEND/$n" ] && printf '%s\n' "$REMOTE/$n" > "$PEND/$n" ;; esac

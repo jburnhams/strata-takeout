@@ -66,7 +66,18 @@ while IFS=$'\t' read -r ts part f; do
           if ! $SAFE_EXTRACT "$f" "$X" "$ROOT/renamed.tsv" 2>"$M/safe.err"; then cat "$M/safe.err" >&2; echo "extract failed: $b" >&2; rc=1; continue; fi
           cat "$M/safe.err" >&2
           # a truncated download: the complete entries are extracted, the archive counts as partial and its Drive copy stays
-          if grep -q 'skipped (damaged)' "$M/safe.err"; then echo "partial: $b (damaged entries skipped; the Drive copy is kept)" >&2; touch "$M/$b.partial"; fi
+          if grep -q 'skipped (damaged)' "$M/safe.err"; then
+            touch "$M/$b.partial"
+            # confirmed damaged: its Drive copy goes to bad/ on Drive, out of the pipeline, to keep it apart for a re-export
+            pend="$ROOT/.drive-pending/$b"
+            if [ -f "$pend" ]; then
+              src=$(cat "$pend")
+              if rclone moveto "$src" "${src%/*}/bad/$b" --drive-acknowledge-abuse 2>>"$M/rclone-delete.err"; then rm -f "$pend"; echo "partial: $b (damaged entries skipped); Drive copy moved to bad/" >&2
+              else echo "partial: $b (damaged entries skipped); could not move the Drive copy to bad/ (kept): see $M/rclone-delete.err" >&2; fi
+            else
+              echo "partial: $b (damaged entries skipped; no Drive copy recorded)" >&2
+            fi
+          fi
         fi
         touch "$mk"; n=$((n+1)); echo "extracted $b"
         $FILECAT ingest-archive "${FILECAT_COLLECTION:-google-takeout}" "$f" >/dev/null 2>&1 || echo "catalogue: could not record $b (the filecat timer will pick it up)" >&2

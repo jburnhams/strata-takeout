@@ -8,6 +8,7 @@ Newest first, grouped by day. One entry per change, in the same commit or PR as 
 - A zip with no central directory (a truncated download) is read from its local headers: every complete entry is extracted, the damaged ones are reported, and the archive is marked `.partial`. A partial archive keeps its Drive copy.
 - `takeout-pull` copies archives from Drive instead of moving them, and writes `.drive-pending/NAME` with the Drive path. Archives with a marker are not copied again.
 - `takeout-extract` deletes the Drive file only when the archive extracted cleanly. Until now the pull deleted it as soon as the copy was made.
+- A confirmed damaged archive (partial) has its Drive copy moved to `bad/` on Drive, out of the pipeline. The pull never copies from `bad/`.
 
 ## 2026-12-11
 

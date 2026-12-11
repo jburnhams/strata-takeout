@@ -123,12 +123,13 @@ def extract(arch, dest, mapf=None, err=None, strip=1, nested=NESTED):
     with open(arch, "rb") as f:
         head = f.read(4)
     zf = None
+    unreadable = False  # a central directory that does not parse: read the entries instead
     if zipfile.is_zipfile(arch):
         try:
             zf = zipfile.ZipFile(arch)
-        except (zipfile.BadZipFile, OSError):  # a central directory that does not parse: read the entries instead
-            zf = None
-    if zf is None and head == LOCAL_HEADER:
+        except (zipfile.BadZipFile, OSError, UnicodeDecodeError):
+            unreadable = True
+    if zf is None and (unreadable or head == LOCAL_HEADER):
         # a truncated zip has no central directory: keep every complete entry, report the rest
         def put_salvaged(name, fileobj, mtime):
             p = target(name)

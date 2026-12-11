@@ -164,3 +164,20 @@ def test_a_truncated_zip_keeps_its_complete_entries(tmp_path, capsys):
     assert files_under(dest) == ["Drive/a.txt"]
     assert open(dest / "Drive" / "a.txt").read() == "alpha" * 50
     assert "salvaged cut.zip: 1 entries kept, 1 skipped (damaged)" in capsys.readouterr().err
+
+
+def test_a_zip_with_an_unreadable_central_directory_keeps_its_entries(tmp_path, capsys):
+    # the end record still points at the central directory, but its signature is damaged
+    out = _Unseekable()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("Takeout/Drive/a.txt", "alpha" * 50)
+        z.writestr("Takeout/Drive/b.txt", "beta" * 900)
+    raw = bytes(out.buf)
+    bad = tmp_path / "bad-cd.zip"
+    bad.write_bytes(raw.replace(b"PK\x01\x02", b"PK\x01\x09", 1))
+    dest = tmp_path / "out"
+    failed = extract(str(bad), str(dest))
+    assert failed == 0
+    assert files_under(dest) == ["Drive/a.txt", "Drive/b.txt"]
+    assert open(dest / "Drive" / "a.txt").read() == "alpha" * 50
+    assert "salvaged bad-cd.zip: 2 entries kept, 0 skipped (damaged)" in capsys.readouterr().err

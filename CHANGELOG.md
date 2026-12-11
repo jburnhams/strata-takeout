@@ -2,6 +2,13 @@
 
 Newest first, grouped by day. One entry per change, in the same commit or PR as the change.
 
+## 2026-12-11 (salvage and delete-after-extract)
+
+**Takeout: truncated zips are salvaged, and Drive copies are deleted only after extraction**
+- A zip with no central directory (a truncated download) is read from its local headers: every complete entry is extracted, the damaged ones are reported, and the archive is marked `.partial`. A partial archive keeps its Drive copy.
+- `takeout-pull` copies archives from Drive instead of moving them, and writes `.drive-pending/NAME` with the Drive path. Archives with a marker are not copied again.
+- `takeout-extract` deletes the Drive file only when the archive extracted cleanly. Until now the pull deleted it as soon as the copy was made.
+
 ## 2026-12-11
 
 **Google Chat loader: no transaction open during the slow read (`takeout-googlechat`)**

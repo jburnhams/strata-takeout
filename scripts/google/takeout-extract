@@ -62,12 +62,21 @@ while IFS=$'\t' read -r ts part f; do
         if ! bsdtar -xf "$f" -C "$X" --strip-components=1 --no-same-owner --no-same-permissions --exclude "Takeout/Drive/Takeout" --exclude "Takeout/Drive/Takeout/*" 2>"$M/bsdtar.err"; then
           # most likely a name the filesystem refuses (>255 bytes): redo with names cut + hashed, renames logged in $ROOT/renamed.tsv
           echo "bsdtar failed on $b ($(head -c 200 "$M/bsdtar.err" | head -1)); retrying with takeout-extract-safe" >&2
-          $SAFE_EXTRACT "$f" "$X" "$ROOT/renamed.tsv" || { echo "extract failed: $b" >&2; rc=1; continue; }
+          : > "$M/safe.err"
+          if ! $SAFE_EXTRACT "$f" "$X" "$ROOT/renamed.tsv" 2>"$M/safe.err"; then cat "$M/safe.err" >&2; echo "extract failed: $b" >&2; rc=1; continue; fi
+          cat "$M/safe.err" >&2
+          # a truncated download: the complete entries are extracted, the archive counts as partial and its Drive copy stays
+          if grep -q 'skipped (damaged)' "$M/safe.err"; then echo "partial: $b (damaged entries skipped; the Drive copy is kept)" >&2; touch "$M/$b.partial"; fi
         fi
         touch "$mk"; n=$((n+1)); echo "extracted $b"
         $FILECAT ingest-archive "${FILECAT_COLLECTION:-google-takeout}" "$f" >/dev/null 2>&1 || echo "catalogue: could not record $b (the filecat timer will pick it up)" >&2
       fi
-      if [ "$KEEP_ARCHIVES" = 0 ]; then rm -f "$f"; else mv -f "$f" "$DN/.$b.part" && mv -f "$DN/.$b.part" "$DN/$b"; fi ;;
+      if [ "$KEEP_ARCHIVES" = 0 ]; then rm -f "$f"; else mv -f "$f" "$DN/.$b.part" && mv -f "$DN/.$b.part" "$DN/$b"; fi
+      # the Drive copy goes only once the archive is fully extracted (takeout-pull leaves a marker for each copy it makes)
+      pend="$ROOT/.drive-pending/$b"
+      if [ -f "$pend" ] && [ ! -e "$M/$b.partial" ]; then
+        if rclone deletefile "$(cat "$pend")" --drive-use-trash=false --drive-acknowledge-abuse 2>>"$M/rclone-delete.err"; then rm -f "$pend"; echo "deleted from Drive: $b"; else echo "could not delete $b from Drive (kept): see $M/rclone-delete.err" >&2; fi
+      fi ;;
     *) [ "$DRY" = 1 ] && echo "would move loose $b" || { mv -f "$f" "$LO/.$b.part" && mv -f "$LO/.$b.part" "$LO/$b"; } ;;
   esac
 done < <(find "$STAGE" "$A" -maxdepth 1 -type f ! -name '*.partial' -printf '%T@\t%p\n' | while IFS=$'\t' read -r mt f; do

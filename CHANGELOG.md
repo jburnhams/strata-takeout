@@ -2,6 +2,11 @@
 
 Newest first, grouped by day. One entry per change, in the same commit or PR as the change.
 
+## 2026-12-11
+
+**Google Chat loader: no transaction open during the slow read (`takeout-googlechat`)**
+The 2026-12-10 16:43 UTC run failed: the database ended its session for idling in a transaction while the loader scanned the 19 GB Gmail mbox. The loader now reads each source (mbox, gmvault, Takeout tree) to a spool file under `~/.cache/strata-takeout/spool` first, with no transaction open, then loads from the spool one chat at a time. Tests: the mbox scan is checked to run outside a transaction.
+
 ## 2026-12-04
 
 **ChatGPT (OpenAI) export loader (`strata-takeout-openai`, schema `openai`)**

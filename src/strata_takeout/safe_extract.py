@@ -49,6 +49,7 @@ def salvage(arch, put, err):
             start = pos + 30 + nlen + xlen
             end = None
             data = None
+            crc = 0
             if method == 8:  # deflate: the end is where the stream ends, whatever the header says (data descriptors)
                 d = zlib.decompressobj(-15)
                 data = tempfile.TemporaryFile()
@@ -57,27 +58,45 @@ def salvage(arch, put, err):
                     while not d.eof and i < len(mm):
                         chunk = mm[i : i + (1 << 20)]
                         i += len(chunk)
-                        data.write(d.decompress(chunk))
+                        out = d.decompress(chunk)
+                        crc = zlib.crc32(out, crc)
+                        data.write(out)
                         if d.eof:
                             end = i - len(d.unused_data)
                 except zlib.error:  # a damaged stream: the entry is lost, the next header is still found below
                     end = None
                 if end is not None:
                     data.seek(0)
-            elif method == 0 and csize and not flags & 8 and start + csize <= len(mm):
+            elif method == 0 and not flags & 8 and start + csize <= len(mm):  # stored, sized by its header
                 data = tempfile.TemporaryFile()
                 data.write(mm[start : start + csize])
                 data.seek(0)
+                crc = zlib.crc32(mm[start : start + csize])
                 end = start + csize
+            if end is not None:
+                # the CRC-32 is in the data descriptor after the data (flag bit 3) or in the local header; a mismatch is damage
+                if flags & 8:
+                    at = end + 4 if mm[end : end + 4] == b"PK\x07\x08" else end
+                    want = struct.unpack("<I", mm[at : at + 4])[0] if at + 4 <= len(mm) else None
+                else:
+                    want = struct.unpack("<I", hdr[14:18])[0]
+                if want is None or want != crc:
+                    data.close()
+                    end = None
             if end is None:
                 skipped += 1
                 print(f"salvage: skipped {name[:120]!r} (incomplete or unsupported)", file=err)
                 pos = mm.find(LOCAL_HEADER, start)
                 continue
-            if not name.endswith("/"):
-                put(name, data, _mtime(date, tm))
-                kept += 1
-            data.close()
+            try:
+                if not name.endswith("/"):
+                    put(name, data, _mtime(date, tm))
+                    kept += 1
+            except Exception as e:  # one entry the filesystem refuses does not stop the rest
+                skipped += 1
+                print(f"salvage: failed {name[:120]!r}: {e}", file=err)
+            finally:
+                data.close()
             pos = mm.find(LOCAL_HEADER, end)
     return kept, skipped
 

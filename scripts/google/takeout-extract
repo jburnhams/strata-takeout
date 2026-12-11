@@ -83,6 +83,12 @@ done < <(find "$STAGE" "$A" -maxdepth 1 -type f ! -name '*.partial' -printf '%T@
            b=${f##*/}; ts=$(tsof "$b"); [ -n "$ts" ] || ts=00000000T000000Z
            part=$(grep -oE '[0-9]+\.(zip|tgz|tar|tar\.gz)$' <<<"$b" | grep -oE '^[0-9]+'); printf '%s\t%015d\t%08d\t%s\n' "$ts" "${mt%.*}" "$((10#${part:-0}))" "$f"
          done | sort -t$'\t' -k1,1 -k2,2n -k3,3n | cut -f1,3,4)
+# retry Drive deletions that failed on an earlier run: archives extracted cleanly (in done/) whose marker is still there
+for pend in "$ROOT/.drive-pending"/*; do
+  [ -e "$pend" ] || continue; b=${pend##*/}
+  { [ -e "$DN/$b" ] && [ ! -e "$M/$b.partial" ]; } || continue
+  if rclone deletefile "$(cat "$pend")" --drive-use-trash=false --drive-acknowledge-abuse 2>>"$M/rclone-delete.err"; then rm -f "$pend"; echo "deleted from Drive (retry): $b"; else echo "could not delete $b from Drive (will retry): see $M/rclone-delete.err" >&2; fi
+done
 if [ "$n" -gt 0 ] && [ -n "${NTFY_SEND:-}" ]; then
   "$NTFY_SEND" "Takeout: $n archive(s) extracted" "$(ls "$STAGE" "$A" 2>/dev/null | grep -c zip) waiting, $(ls "$DN" | wc -l) done. Disk: $(df -h --output=avail "$EXPORTS_ROOT" | tail -1 | tr -d ' ') free." low floppy_disk
 fi

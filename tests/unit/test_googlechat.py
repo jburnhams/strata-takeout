@@ -272,3 +272,17 @@ def test_a_groups_folder_without_chat_is_not_chat(tmp_path):
     (tmp_path / "Google Chat" / "Groups" / "DM x").mkdir(parents=True)
     (tmp_path / "Google Chat" / "Groups" / "DM x" / "messages.json").write_text("{}")
     assert parse.takeout_root(str(tmp_path)) == str(tmp_path / "Google Chat")
+
+
+def test_the_mbox_is_scanned_outside_a_transaction(db_session, mbox, monkeypatch):
+    seen = []
+    real = ingest.parse.gmail_mbox
+
+    def watched(path):
+        for c in real(path):
+            seen.append(db_session.in_transaction())
+            yield c
+
+    monkeypatch.setattr(ingest.parse, "gmail_mbox", watched)
+    assert ingest.sync(db_session, "main", [str(mbox)]) == {"gmail": 4}
+    assert seen and not any(seen)

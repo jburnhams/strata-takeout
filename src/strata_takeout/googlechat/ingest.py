@@ -4,6 +4,8 @@ skipped, a changed or new one replaces every row of that (account, source) in on
 import hashlib
 import mimetypes
 import os
+import pickle
+import tempfile
 from collections.abc import Iterable, Iterator
 from datetime import UTC, datetime
 from typing import Any
@@ -104,10 +106,37 @@ def finish(session: Session, conv_id: int) -> None:
     )
 
 
-def load_takeout(session: Session, account: str, root: str) -> int:
+SPOOL_DIR = os.path.expanduser("~/.cache/strata-takeout/spool")
+
+
+def _read_spool(path: str) -> Iterator[dict]:
+    with open(path, "rb") as f:
+        while True:
+            try:
+                yield pickle.load(f)
+            except EOFError:
+                return
+
+
+def load_spooled(session: Session, account: str, chats: Iterable[dict], load: Any) -> int:
+    """Read every chat to a spool file first, then load from it. The read can take minutes (a 19 GB mbox, a tree of zips),
+    and no transaction may be open meanwhile: the database ends a session that idles in one (transactions.py). Only then
+    does `load` start its wipe, reading the spool one chat at a time."""
+    os.makedirs(SPOOL_DIR, exist_ok=True)
+    fd, path = tempfile.mkstemp(prefix="chats-", suffix=".pkl", dir=SPOOL_DIR)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            for c in chats:
+                pickle.dump(c, f, protocol=pickle.HIGHEST_PROTOCOL)
+        return load(_read_spool(path))
+    finally:
+        os.remove(path)
+
+
+def load_takeout(session: Session, account: str, root: str, chats: Iterable[dict]) -> int:
     wipe(session, account, "takeout")
     total = 0
-    for c in parse.takeout(root):
+    for c in chats:
         conv = Conversation(
             account=account,
             source="takeout",
@@ -190,7 +219,7 @@ def sync_input(
     sig = (path, size, mtime)
     if not force and row and (row.path, row.size, row.mtime_ns) == sig:
         return None
-    release(session)  # the mbox or tree is read for minutes: end the read transaction first (transactions.py)
+    release(session)  # the read is slow: end the read transaction first (transactions.py)
     n = loader()
     now = datetime.now(UTC)
     if row is None:
@@ -223,7 +252,7 @@ def sync(
                 "takeout",
                 root,
                 stat_of(parse.json_files(root) + list(media_paths(root))),
-                lambda: load_takeout(session, account, root),
+                lambda: load_spooled(session, account, parse.takeout(root), lambda it: load_takeout(session, account, root, it)),
                 force,
             )
             continue
@@ -235,7 +264,9 @@ def sync(
                 "gmail",
                 mbox,
                 stat_of([mbox]),
-                lambda: load_mail_chats(session, account, "gmail", list(parse.gmail_mbox(mbox))),  # read first, so no transaction is open while it scans
+                lambda: load_spooled(
+                    session, account, parse.gmail_mbox(mbox), lambda it: load_mail_chats(session, account, "gmail", it)
+                ),
                 force,
             )
             continue
@@ -247,7 +278,9 @@ def sync(
                 "gmvault",
                 p,
                 stat_of(metas),
-                lambda: load_mail_chats(session, account, "gmvault", parse.gmvault(p)),
+                lambda: load_spooled(
+                    session, account, parse.gmvault(p), lambda it: load_mail_chats(session, account, "gmvault", it)
+                ),
                 force,
             )
     return out

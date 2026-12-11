@@ -47,7 +47,7 @@ rc=0
 # names on Drive change; byte-identical twins are removed, different ones are kept) and note them in $ROOT/dupes.tsv so takeout-extract
 # waits for all twins and extracts them oldest-modified first (rclone numbers the NEWER file -1).
 dedupe_names() {
-  local f=("${ARCH[@]}"); [ "$MODE" = files ] && f=("${NOARCH[@]}")
+  local f=("${ARCH[@]}" --exclude "bad/**"); [ "$MODE" = files ] && f=("${NOARCH[@]}" --exclude "bad/**")
   rclone dedupe --dedupe-mode rename --min-age "$MIN_AGE" --drive-use-trash=false "${f[@]}" "${DRY[@]}" "$REMOTE" 2>&1 \
     | sed -n 's/^.*\(NOTICE\|INFO\|INFO+2\): \(.*\): Found \([0-9][0-9]*\) files with duplicate names$/\2\t\3/p' | sort -u \
     | while IFS=$'\t' read -r n k; do

@@ -3,7 +3,7 @@
 #   takeout-extract [--dry-run]
 # stage (fast scratch disk, $STAGE) and archives/ -> (extract into $EXPORTS_ROOT/gt/, the leading Takeout/ dropped) -> done/   (loose non-archive files, e.g. .mp4/.mbox, go to loose/)
 # Order: export timestamp in the name (takeout-20260209T204735Z-...), then part number, so a newer export overwrites an older one.
-# While `rclone move` is running it only extracts archives whose export is <= the oldest export still downloading
+# While `rclone move` or `rclone copy` is running it only extracts archives whose export is <= the oldest export still downloading
 # (.partial); rclone starts files in name order, so nothing older can arrive later. Without a partial of an archive
 # in flight it extracts nothing while the download runs (it is between files or listing). Once the download has
 # finished it extracts everything left. A file is only taken once its ctime is older than SETTLE seconds, so rclone's
@@ -40,7 +40,7 @@ twins_here() {   # $1 = file name; true unless it is a renamed duplicate whose t
 tsof() { grep -oE '[0-9]{8}T[0-9]{6}Z' <<<"${1##*/}" | head -1; }
 
 running=${TAKEOUT_RUNNING:-}
-if [ -z "$running" ]; then pgrep -f "rclone move .*(takeout-stage|google-takeout/archives)" >/dev/null && running=1 || running=0; fi
+if [ -z "$running" ]; then pgrep -f "rclone (move|copy) .*(takeout-stage|google-takeout/archives)" >/dev/null && running=1 || running=0; fi
 limit=""                                   # highest export timestamp allowed; empty = no limit
 if [ "$running" = 1 ]; then
   limit=$(find "$STAGE" "$A" -maxdepth 1 -name '*.partial' -printf '%f\n' | while read -r n; do tsof "$n"; done | sort | head -1)
@@ -67,13 +67,13 @@ while IFS=$'\t' read -r ts part f; do
           cat "$M/safe.err" >&2
           # a truncated download: the complete entries are extracted, the archive counts as partial and its Drive copy stays
           if grep -q 'skipped (damaged)' "$M/safe.err"; then
-            touch "$M/$b.partial"
+            touch "$M/$b.partial" || { echo "could not mark $b partial: kept in stage" >&2; rc=1; continue; }
             # confirmed damaged: its Drive copy goes to bad/ on Drive, out of the pipeline, to keep it apart for a re-export
             pend="$ROOT/.drive-pending/$b"
             if [ -f "$pend" ]; then
               src=$(cat "$pend")
               if rclone moveto "$src" "${src%/*}/bad/$b" --drive-acknowledge-abuse 2>>"$M/rclone-delete.err"; then rm -f "$pend"; echo "partial: $b (damaged entries skipped); Drive copy moved to bad/" >&2
-              else echo "partial: $b (damaged entries skipped); could not move the Drive copy to bad/ (kept): see $M/rclone-delete.err" >&2; fi
+              else echo "partial: $b: could not move the Drive copy to bad/; kept in stage to retry: see $M/rclone-delete.err" >&2; rc=1; continue; fi
             else
               echo "partial: $b (damaged entries skipped; no Drive copy recorded)" >&2
             fi

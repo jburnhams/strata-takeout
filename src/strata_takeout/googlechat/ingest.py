@@ -252,7 +252,9 @@ def sync(
                 "takeout",
                 root,
                 stat_of(parse.json_files(root) + list(media_paths(root))),
-                lambda: load_spooled(session, account, parse.takeout(root), lambda it: load_takeout(session, account, root, it)),
+                lambda: load_spooled(
+                    session, account, parse.takeout(root), lambda it: load_takeout(session, account, root, it)
+                ),
                 force,
             )
             continue

@@ -171,5 +171,6 @@ def test_a_partial_extract_keeps_its_drive_copy(env, tmp_path):
     assert r.returncode == 0, r.stderr
     assert "partial: " + name in r.stderr
     assert name in os.listdir(env.G / "done") and (env.gt / "Photos/a.json").exists()
-    assert not log.exists() or "deletefile" not in log.read_text()
-    assert (pend / name).exists()
+    assert "deletefile" not in log.read_text()
+    assert f"moveto remote:Takeout/{name} remote:Takeout/bad/{name}" in log.read_text()
+    assert not (pend / name).exists()

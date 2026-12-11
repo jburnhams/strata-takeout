@@ -47,7 +47,7 @@ rc=0
 # names on Drive change; byte-identical twins are removed, different ones are kept) and note them in $ROOT/dupes.tsv so takeout-extract
 # waits for all twins and extracts them oldest-modified first (rclone numbers the NEWER file -1).
 dedupe_names() {
-  local f=("${ARCH[@]}"); [ "$MODE" = files ] && f=("${NOARCH[@]}")
+  local f=("${ARCH[@]}" --exclude "bad/**"); [ "$MODE" = files ] && f=("${NOARCH[@]}" --exclude "bad/**")
   rclone dedupe --dedupe-mode rename --min-age "$MIN_AGE" --drive-use-trash=false "${f[@]}" "${DRY[@]}" "$REMOTE" 2>&1 \
     | sed -n 's/^.*\(NOTICE\|INFO\|INFO+2\): \(.*\): Found \([0-9][0-9]*\) files with duplicate names$/\2\t\3/p' | sort -u \
     | while IFS=$'\t' read -r n k; do
@@ -79,7 +79,7 @@ else
     # (.drive-pending/NAME holding its Drive path) says what to delete then; archives already copied are not copied again.
     PEND="$ROOT/.drive-pending"; mkdir -p "$PEND"
     ex=$(mktemp); for m in "$PEND"/*; do [ -e "$m" ] && basename "$m"; done > "$ex"
-    rc_copy "$REMOTE" "$STAGE" --exclude-from "$ex" "${ARCH[@]}" --max-transfer "${bgb}G" --cutoff-mode soft "${CCOMMON[@]}"
+    rc_copy "$REMOTE" "$STAGE" --exclude-from "$ex" --exclude "bad/**" "${ARCH[@]}" --max-transfer "${bgb}G" --cutoff-mode soft "${CCOMMON[@]}"
     r=$?; rm -f "$ex"; [ $r = 0 ] || [ $r = 8 ] || { echo "rclone copy (archives) failed rc=$r" >&2; rc=1; }   # 8 = batch limit reached: normal
     if [ ${#DRY[@]} -eq 0 ]; then   # a dry run copies nothing, so it writes no markers
       rclone lsf "$REMOTE" --files-only 2>/dev/null | while IFS= read -r n; do

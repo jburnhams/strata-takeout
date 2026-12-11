@@ -122,7 +122,13 @@ def extract(arch, dest, mapf=None, err=None, strip=1, nested=NESTED):
 
     with open(arch, "rb") as f:
         head = f.read(4)
-    if not zipfile.is_zipfile(arch) and head == LOCAL_HEADER:
+    zf = None
+    if zipfile.is_zipfile(arch):
+        try:
+            zf = zipfile.ZipFile(arch)
+        except (zipfile.BadZipFile, OSError):  # a central directory that does not parse: read the entries instead
+            zf = None
+    if zf is None and head == LOCAL_HEADER:
         # a truncated zip has no central directory: keep every complete entry, report the rest
         def put_salvaged(name, fileobj, mtime):
             p = target(name)
@@ -133,8 +139,8 @@ def extract(arch, dest, mapf=None, err=None, strip=1, nested=NESTED):
             arch, put_salvaged, err
         )  # damaged entries are reported, not failures: the good bits are in
         print(f"salvaged {os.path.basename(arch)}: {kept} entries kept, {skipped} skipped (damaged)", file=err)
-    elif zipfile.is_zipfile(arch):
-        with zipfile.ZipFile(arch) as z:
+    elif zf is not None:
+        with zf as z:
             for i in z.infolist():
                 try:
                     p = target(i.filename)

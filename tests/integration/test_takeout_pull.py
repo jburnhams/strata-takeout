@@ -42,7 +42,7 @@ def env(tmp_path):
 
 
 def moves(env):
-    return [l for l in env.log.read_text().splitlines() if l.startswith("move ")] if env.log.exists() else []
+    return [l for l in env.log.read_text().splitlines() if l.startswith(("move ", "copy "))] if env.log.exists() else []
 
 
 def test_archives_pass_moves_zips_to_the_stage_in_name_order_with_verified_delete(env):
@@ -107,7 +107,7 @@ def test_duplicate_names_are_renamed_apart_before_moving(env):
     idx = [i for i, l in enumerate(first) if l.startswith("dedupe ")]
     assert (
         idx
-        and idx[0] < [i for i, l in enumerate(first) if l.startswith("move ")][0]
+        and idx[0] < [i for i, l in enumerate(first) if l.startswith(("move ", "copy "))][0]
         and "--dedupe-mode rename" in first[idx[0]]
     )
 

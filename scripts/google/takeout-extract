@@ -3,7 +3,7 @@
 #   takeout-extract [--dry-run]
 # stage (fast scratch disk, $STAGE) and archives/ -> (extract into $EXPORTS_ROOT/gt/, the leading Takeout/ dropped) -> done/   (loose non-archive files, e.g. .mp4/.mbox, go to loose/)
 # Order: export timestamp in the name (takeout-20260209T204735Z-...), then part number, so a newer export overwrites an older one.
-# While `rclone move` is running it only extracts archives whose export is <= the oldest export still downloading
+# While `rclone move` or `rclone copy` is running it only extracts archives whose export is <= the oldest export still downloading
 # (.partial); rclone starts files in name order, so nothing older can arrive later. Without a partial of an archive
 # in flight it extracts nothing while the download runs (it is between files or listing). Once the download has
 # finished it extracts everything left. A file is only taken once its ctime is older than SETTLE seconds, so rclone's
@@ -40,7 +40,7 @@ twins_here() {   # $1 = file name; true unless it is a renamed duplicate whose t
 tsof() { grep -oE '[0-9]{8}T[0-9]{6}Z' <<<"${1##*/}" | head -1; }
 
 running=${TAKEOUT_RUNNING:-}
-if [ -z "$running" ]; then pgrep -f "rclone move .*(takeout-stage|google-takeout/archives)" >/dev/null && running=1 || running=0; fi
+if [ -z "$running" ]; then pgrep -f "rclone (move|copy) .*(takeout-stage|google-takeout/archives)" >/dev/null && running=1 || running=0; fi
 limit=""                                   # highest export timestamp allowed; empty = no limit
 if [ "$running" = 1 ]; then
   limit=$(find "$STAGE" "$A" -maxdepth 1 -name '*.partial' -printf '%f\n' | while read -r n; do tsof "$n"; done | sort | head -1)
@@ -62,18 +62,33 @@ while IFS=$'\t' read -r ts part f; do
         if ! bsdtar -xf "$f" -C "$X" --strip-components=1 --no-same-owner --no-same-permissions --exclude "Takeout/Drive/Takeout" --exclude "Takeout/Drive/Takeout/*" 2>"$M/bsdtar.err"; then
           # most likely a name the filesystem refuses (>255 bytes): redo with names cut + hashed, renames logged in $ROOT/renamed.tsv
           echo "bsdtar failed on $b ($(head -c 200 "$M/bsdtar.err" | head -1)); retrying with takeout-extract-safe" >&2
-          $SAFE_EXTRACT "$f" "$X" "$ROOT/renamed.tsv" || { echo "extract failed: $b" >&2; rc=1; continue; }
+          : > "$M/safe.err"
+          if ! $SAFE_EXTRACT "$f" "$X" "$ROOT/renamed.tsv" 2>"$M/safe.err"; then cat "$M/safe.err" >&2; echo "extract failed: $b" >&2; rc=1; continue; fi
+          cat "$M/safe.err" >&2
+          # a truncated download: the complete entries are extracted, the archive counts as partial and its Drive copy stays
+          if grep -q 'skipped (damaged)' "$M/safe.err"; then echo "partial: $b (damaged entries skipped; the Drive copy is kept)" >&2; touch "$M/$b.partial" || { echo "could not mark $b partial: kept in stage" >&2; rc=1; continue; }; fi
         fi
         touch "$mk"; n=$((n+1)); echo "extracted $b"
         $FILECAT ingest-archive "${FILECAT_COLLECTION:-google-takeout}" "$f" >/dev/null 2>&1 || echo "catalogue: could not record $b (the filecat timer will pick it up)" >&2
       fi
-      if [ "$KEEP_ARCHIVES" = 0 ]; then rm -f "$f"; else mv -f "$f" "$DN/.$b.part" && mv -f "$DN/.$b.part" "$DN/$b"; fi ;;
+      if [ "$KEEP_ARCHIVES" = 0 ]; then rm -f "$f"; else mv -f "$f" "$DN/.$b.part" && mv -f "$DN/.$b.part" "$DN/$b"; fi
+      # the Drive copy goes only once the archive is fully extracted (takeout-pull leaves a marker for each copy it makes)
+      pend="$ROOT/.drive-pending/$b"
+      if [ -f "$pend" ] && [ ! -e "$M/$b.partial" ]; then
+        if rclone deletefile "$(cat "$pend")" --drive-use-trash=false --drive-acknowledge-abuse 2>>"$M/rclone-delete.err"; then rm -f "$pend"; echo "deleted from Drive: $b"; else echo "could not delete $b from Drive (kept): see $M/rclone-delete.err" >&2; fi
+      fi ;;
     *) [ "$DRY" = 1 ] && echo "would move loose $b" || { mv -f "$f" "$LO/.$b.part" && mv -f "$LO/.$b.part" "$LO/$b"; } ;;
   esac
 done < <(find "$STAGE" "$A" -maxdepth 1 -type f ! -name '*.partial' -printf '%T@\t%p\n' | while IFS=$'\t' read -r mt f; do
            b=${f##*/}; ts=$(tsof "$b"); [ -n "$ts" ] || ts=00000000T000000Z
            part=$(grep -oE '[0-9]+\.(zip|tgz|tar|tar\.gz)$' <<<"$b" | grep -oE '^[0-9]+'); printf '%s\t%015d\t%08d\t%s\n' "$ts" "${mt%.*}" "$((10#${part:-0}))" "$f"
          done | sort -t$'\t' -k1,1 -k2,2n -k3,3n | cut -f1,3,4)
+# retry Drive deletions that failed on an earlier run: archives extracted cleanly (in done/) whose marker is still there
+for pend in "$ROOT/.drive-pending"/*; do
+  [ -e "$pend" ] || continue; b=${pend##*/}
+  { [ -e "$DN/$b" ] && [ ! -e "$M/$b.partial" ]; } || continue
+  if rclone deletefile "$(cat "$pend")" --drive-use-trash=false --drive-acknowledge-abuse 2>>"$M/rclone-delete.err"; then rm -f "$pend"; echo "deleted from Drive (retry): $b"; else echo "could not delete $b from Drive (will retry): see $M/rclone-delete.err" >&2; fi
+done
 if [ "$n" -gt 0 ] && [ -n "${NTFY_SEND:-}" ]; then
   "$NTFY_SEND" "Takeout: $n archive(s) extracted" "$(ls "$STAGE" "$A" 2>/dev/null | grep -c zip) waiting, $(ls "$DN" | wc -l) done. Disk: $(df -h --output=avail "$EXPORTS_ROOT" | tail -1 | tr -d ' ') free." low floppy_disk
 fi

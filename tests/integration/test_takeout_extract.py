@@ -133,3 +133,43 @@ def test_a_corrupt_archive_fails_loudly_and_stays_put(env):
     assert (
         r.returncode == 1 and "extract failed" in r.stderr and (env.stage / "takeout-20260209T000000Z-001.zip").exists()
     )
+
+
+def fake_rclone(env, tmp_path):
+    bin_ = tmp_path / "bin"
+    bin_.mkdir(exist_ok=True)
+    log = tmp_path / "rclone.log"
+    (bin_ / "rclone").write_text(f'#!/bin/bash\necho "$@" >> {log}\nexit 0\n')
+    (bin_ / "rclone").chmod(0o755)
+    return bin_, log
+
+
+def test_drive_copy_is_deleted_only_after_a_clean_extract(env, tmp_path):
+    name = "takeout-20261209T000000Z-001.zip"
+    mkzip(env.stage / name, {"Takeout/Photos/a.json": "A"})
+    pend = env.G / ".drive-pending"
+    pend.mkdir(parents=True)
+    (pend / name).write_text(f"remote:Takeout/{name}\n")
+    bin_, log = fake_rclone(env, tmp_path)
+    r = env.run(PATH=f"{bin_}:{os.environ['PATH']}")
+    assert r.returncode == 0, r.stderr
+    assert "deletefile remote:Takeout/" + name in log.read_text()
+    assert not (pend / name).exists()
+
+
+def test_a_partial_extract_keeps_its_drive_copy(env, tmp_path):
+    name = "takeout-20261209T000000Z-002.zip"
+    raw = open(
+        mkzip(tmp_path / "full.zip", {"Takeout/Photos/a.json": "A" * 500, "Takeout/Photos/b.json": "B" * 500}), "rb"
+    ).read()
+    (env.stage / name).write_bytes(raw[: raw.index(b"PK\x01\x02") - 40])  # truncated: no central directory
+    pend = env.G / ".drive-pending"
+    pend.mkdir(parents=True)
+    (pend / name).write_text(f"remote:Takeout/{name}\n")
+    bin_, log = fake_rclone(env, tmp_path)
+    r = env.run(PATH=f"{bin_}:{os.environ['PATH']}")
+    assert r.returncode == 0, r.stderr
+    assert "partial: " + name in r.stderr
+    assert name in os.listdir(env.G / "done") and (env.gt / "Photos/a.json").exists()
+    assert not log.exists() or "deletefile" not in log.read_text()
+    assert (pend / name).exists()

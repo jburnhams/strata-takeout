@@ -130,3 +130,37 @@ def test_a_file_where_a_deeper_path_needs_a_directory(tmp_path):
     d = tmp_path / "o"
     assert extract(a, str(d)) == 0 and extract(b, str(d)) == 0
     assert (d / "x/y/z.txt").read_text() == "Z" and (d / "x/y~file").read_text() == "FILE-Y"
+
+
+class _Unseekable:
+    """A write-only stream: zipfile then writes data descriptors (flag bit 3), as Takeout's archives have."""
+
+    def __init__(self):
+        self.buf = bytearray()
+
+    def write(self, b):
+        self.buf += b
+        return len(b)
+
+    def flush(self):
+        pass
+
+
+def test_a_truncated_zip_keeps_its_complete_entries(tmp_path, capsys):
+    # deflated entries with data descriptors, then the central directory is cut off
+    out = _Unseekable()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("Takeout/Drive/a.txt", "alpha" * 50)
+        z.writestr("Takeout/Drive/b.txt", "beta" * 900)
+    (tmp_path / "full.zip").write_bytes(bytes(out.buf))
+    full = str(tmp_path / "full.zip")
+    raw = open(full, "rb").read()
+    cut = raw.index(b"PK\x01\x02")  # where the central directory starts
+    broken = tmp_path / "cut.zip"
+    broken.write_bytes(raw[: cut - 40])  # also clips the second entry's data
+    dest = tmp_path / "out"
+    failed = extract(str(broken), str(dest))
+    assert failed == 0  # the good bits are in; the damaged entry is reported, not a failure
+    assert files_under(dest) == ["Drive/a.txt"]
+    assert open(dest / "Drive" / "a.txt").read() == "alpha" * 50
+    assert "salvaged cut.zip: 1 entries kept, 1 skipped (damaged)" in capsys.readouterr().err

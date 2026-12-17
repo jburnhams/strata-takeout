@@ -7,7 +7,7 @@ overwrites: the archive extracted last wins and the other photos are silently go
 
 A photo and its metadata file (`<name>.supplemental-metadata.json`) are usually in *different* archives of an export, so each kind is judged on
 its own, never by its partner:
-- a photo or video (`MEDIA_EXTS`) arriving where a different one with the same path already is: items like these never change after they are
+- a photo or video (`sidecar.ITEMS`) arriving where a different one with the same path already is: items like these never change after they are
   made, so they are two items. Both are kept as `<stem>~<crc32 hex><ext>` (named by their own checksum, the same whatever order the archives
   come in; the file already in the tree is renamed too). The same bytes again are dropped.
 - a metadata file arriving where a different one with the same path is: told apart by Google's id, the end of the `url` inside. Different
@@ -18,6 +18,8 @@ is a later step (capture time), because it needs both archives to have been merg
 
     strata-takeout-merge merge SRC DEST [--archive NAME] [--map FILE] [--dry-run]
         SRC is a folder the archive was extracted into (on the same filesystem as DEST, so files move by rename); removed when done.
+    strata-takeout-merge pair DEST [--under SUBDIR] [--map FILE] [--report FILE] [--dry-run]
+        once every archive is merged: match each kept photo with its kept metadata file by capture time and name them together (see pair.py).
     strata-takeout-merge repair ARCHIVE... --dest DEST --stage DIR [--map FILE] [--dry-run]
         for archives that were already extracted the old way: pulls out the entries whose file in DEST is missing or a different size and
         merges those. Selects by size, so a different file of exactly the same size is missed. Safe to repeat. Needs the archives.
@@ -27,7 +29,6 @@ Renames are appended to MAP as `archive<TAB>old path<TAB>new path` (the same fil
 
 import argparse
 import contextlib
-import json
 import os
 import re
 import shutil
@@ -38,100 +39,19 @@ from collections import Counter
 from collections.abc import Sequence
 from typing import TextIO
 
+from . import sidecar as gp  # Google Photos' naming: media_of, is_item, google_id
 from .paths import NAME_LIMIT, NESTED, blen, cut, safe_parts
 from .placer import FILE_SUFFIX, Placer
 
-INFIX = "supplemental-metadata"
-ID_RE = re.compile(
-    r"^[A-Za-z0-9_-]{16,128}$"
-)  # Google ids are 44 characters; the 10 hex digits `shorten` adds are not an id
 CRC_RE = re.compile(r"^[0-9a-f]{8}$")
-COUNTER_RE = re.compile(r"\((\d+)\)$")
 SIDE_VARIANT_RE = re.compile(
     r"^(?P<base>.+)~(?P<id>[A-Za-z0-9_-]{8,128})\.json$"
 )  # an id, or its start when the name is too long
-# Photos and videos: a file like this is never edited in place, so a different one under the same name is a different item.
-MEDIA_EXTS = frozenset(
-    [
-        ".jpg",
-        ".jpeg",
-        ".jpe",
-        ".png",
-        ".gif",
-        ".webp",
-        ".heic",
-        ".heif",
-        ".avif",
-        ".tif",
-        ".tiff",
-        ".bmp",
-        ".dng",
-        ".raw",
-        ".arw",
-        ".cr2",
-        ".cr3",
-        ".nef",
-        ".orf",
-        ".rw2",
-        ".mp4",
-        ".mov",
-        ".m4v",
-        ".3gp",
-        ".3g2",
-        ".avi",
-        ".mkv",
-        ".webm",
-        ".mts",
-        ".m2ts",
-        ".mpg",
-        ".mpeg",
-        ".wmv",
-    ]
-)
 
 
 def split_ext(name: str) -> tuple[str, str]:
     stem, ext = os.path.splitext(name)
     return (name, "") if not stem else (stem, ext)
-
-
-def is_media(name: str) -> bool:
-    return split_ext(name)[1].lower() in MEDIA_EXTS
-
-
-def sidecar_media(name: str) -> str | None:
-    """The media file name a metadata file describes, or None when `name` is not one in Google's naming.
-
-    `IMG.JPG.supplemental-metadata.json` is for `IMG.JPG`. The counter moves behind the cut name: `IMG.JPG.supplemental-metadata(1).json` is for
-    `IMG(1).JPG`. Google shortens long names by cutting the middle part (`.supplemental-metad.json`), so any non-empty start of it counts."""
-    if not name.endswith(".json"):
-        return None
-    body = name[: -len(".json")]
-    n = None
-    m = COUNTER_RE.search(body)
-    if m:
-        n, body = m.group(1), body[: m.start()]
-    base, dot, infix = body.rpartition(".")
-    if not dot or not base or not infix or not INFIX.startswith(infix):
-        return None
-    if n is None:
-        return base
-    stem, ext = split_ext(base)
-    return f"{stem}({n}){ext}"
-
-
-def read_id(path: str) -> str | None:
-    """Google's id for the item a metadata file describes, or None."""
-    try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, ValueError):
-        return None
-    url = data.get("url") if isinstance(data, dict) else None
-    if not isinstance(url, str):
-        return None
-    ident = url.rstrip("/").rsplit("/", 1)[-1]
-    return ident if ID_RE.match(ident) else None
 
 
 def media_variant(media: str, token: str) -> str:
@@ -179,12 +99,12 @@ def media_variants_in(folder: str, media: str) -> dict[str, str]:
 def side_variants_in(folder: str, sidecar: str) -> dict[str, str]:
     """{id (or its start): file name} of the `<name>~<id>.json` files an earlier clash left for `sidecar`'s path. Matched by the media file
     they describe, not by exact name, because the middle part of the name may have been cut to fit."""
-    target = sidecar_media(sidecar)
+    target = gp.media_of(sidecar)
     found: dict[str, str] = {}
     with contextlib.suppress(OSError):
         for n in os.listdir(folder):
             m = SIDE_VARIANT_RE.match(n)
-            if m and target is not None and sidecar_media(m.group("base") + ".json") == target:
+            if m and target is not None and gp.media_of(m.group("base") + ".json") == target:
                 found[m.group("id")] = n
     return found
 
@@ -195,6 +115,10 @@ def crc32_of(path: str) -> int:
         for block in iter(lambda: f.read(1 << 20), b""):
             c = zlib.crc32(block, c)
     return c
+
+
+def crc32_of_bytes(data: bytes) -> int:
+    return zlib.crc32(data)
 
 
 def same_bytes(a: str, b: str) -> bool:
@@ -279,13 +203,13 @@ class Merger:
     def sidecar(self, src_dir: str, folder: str, name: str) -> None:
         """A metadata file: a different id under the same name is a different item (both kept, named by id), the same id is the newer one."""
         src, plain = os.path.join(src_dir, name), os.path.join(folder, name)
-        new_id = read_id(src)
+        new_id = gp.google_id(src)
         if os.path.isfile(plain):
             if same_bytes(src, plain):
                 self.stats["same"] += 1
                 self._drop(src)
                 return
-            old_id = read_id(plain)
+            old_id = gp.google_id(plain)
             old_name = side_variant(name, old_id) if old_id else None
             new_name = side_variant(name, new_id) if new_id else None
             if new_id and old_id and new_id != old_id and old_name and new_name:
@@ -329,9 +253,9 @@ class Merger:
             rel = os.path.relpath(dirpath, src)
             folder = self.dest if rel == "." else os.path.join(self.dest, rel)
             for name in sorted(files):
-                if sidecar_media(name) is not None:
+                if gp.media_of(name) is not None:
                     self.sidecar(dirpath, folder, name)
-                elif is_media(name):
+                elif gp.is_item(name):
                     self.media(dirpath, folder, name)
                 else:
                     self.plain(dirpath, folder, name)
@@ -353,7 +277,7 @@ def present(path: str, size: int) -> bool:
     if os.path.isfile(path):
         return os.path.getsize(path) == size
     folder, name = os.path.split(path)
-    kept = list(media_variants_in(folder, name).values()) if is_media(name) else []
+    kept = list(media_variants_in(folder, name).values()) if gp.is_item(name) else []
     if name.endswith(".json"):
         kept += list(side_variants_in(folder, name).values())
     return any(os.path.getsize(os.path.join(folder, v)) == size for v in kept)
@@ -415,8 +339,18 @@ def main(argv: Sequence[str] | None = None) -> None:
     r.add_argument("--stage", required=True, help="working folder on the same filesystem as dest")
     r.add_argument("--map")
     r.add_argument("--dry-run", action="store_true")
+    pr = sub.add_parser("pair", help="match kept photos with their metadata files by capture time")
+    pr.add_argument("dest")
+    pr.add_argument("--under", default="", help="only below this folder of DEST")
+    pr.add_argument("--map")
+    pr.add_argument("--report", help="write the photos and metadata files left unpaired here")
+    pr.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(argv)
-    if a.cmd == "merge":
+    if a.cmd == "pair":
+        from .pair import pair_tree
+
+        stats = pair_tree(a.dest, a.under, a.map, a.report, a.dry_run)
+    elif a.cmd == "merge":
         stats = Merger(a.dest, a.archive, a.map, a.dry_run).merge(a.src)
     else:
         stats = repair(a.archives, a.dest, a.stage, a.map, a.dry_run)

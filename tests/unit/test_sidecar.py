@@ -53,7 +53,30 @@ def test_takeout_profile_labels_files_from_their_sidecars(tmp_path):
     assert p.labels(rel + "a(1).jpg") == [("person", "Bo")]
     assert p.labels(rel + "a-edited.jpg") == [("person", "Ann")]
     assert p.labels(rel + "nope.heic") is None
-    assert ".heic" in p.label_exts and ".txt" not in p.label_exts
+    assert ".heic" in p.label_exts and ".mp4" in p.label_exts and ".txt" not in p.label_exts
+
+
+def test_the_google_id_is_a_label_and_malformed_ids_are_not(tmp_path):
+    ident = "AF1Qip" + "x" * 38
+    d = tmp_path / "Album"
+    d.mkdir()
+    for n in ("a.jpg", "b.mp4", "c.jpg"):
+        (d / n).write_bytes(b"1")
+    (d / "a.jpg.supplemental-metadata.json").write_text(
+        json.dumps({"people": [{"name": "Ann"}], "url": f"https://photos.example.test/photo/{ident}"})
+    )
+    (d / "b.mp4.supplemental-metadata.json").write_text(
+        json.dumps({"url": f"https://photos.example.test/photo/{ident}"})
+    )
+    (d / "c.jpg.supplemental-metadata.json").write_text(json.dumps({"url": "https://photos.example.test/photo/short"}))
+    p = Takeout({}, str(tmp_path))
+    assert p.labels("Album/a.jpg") == [("person", "Ann"), ("google-id", ident)]
+    assert p.labels("Album/b.mp4") == [("google-id", ident)]
+    assert p.labels("Album/c.jpg") == []
+    assert (
+        sidecar.google_id(str(d / "c.jpg.supplemental-metadata.json")) is None
+        and sidecar.taken(str(d / "a.jpg.supplemental-metadata.json")) is None
+    )
 
 
 def test_a_long_named_duplicate_gets_its_own_sidecar_not_the_originals(tmp_path):

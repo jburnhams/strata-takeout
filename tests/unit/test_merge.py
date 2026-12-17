@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from strata_takeout import merge
+from strata_takeout import merge, sidecar
 
 A = "AF1Qip" + "A" * 38  # synthetic ids, 44 characters like the real ones
 B = "AF1Qip" + "B" * 38
@@ -44,21 +44,21 @@ def run(tmp: Path, dest: Path, files: dict[str, str], name: str = "a.zip", dry: 
 
 
 def test_sidecar_names():
-    assert merge.sidecar_media("IMG.JPG.supplemental-metadata.json") == "IMG.JPG"
+    assert sidecar.media_of("IMG.JPG.supplemental-metadata.json") == "IMG.JPG"
     assert (
-        merge.sidecar_media("IMG.JPG.supplemental-metadata(1).json") == "IMG(1).JPG"
+        sidecar.media_of("IMG.JPG.supplemental-metadata(1).json") == "IMG(1).JPG"
     )  # the counter sits behind the middle part
     assert (
-        merge.sidecar_media("IMG.JPG.supplemental-metad.json") == "IMG.JPG"
+        sidecar.media_of("IMG.JPG.supplemental-metad.json") == "IMG.JPG"
     )  # Google cuts that part when the name is long
-    assert merge.sidecar_media("IMG.JPG.s.json") == "IMG.JPG"
-    assert merge.sidecar_media("IMG.JPG.other.json") is None
-    assert merge.sidecar_media("metadata.json") is None
+    assert sidecar.media_of("IMG.JPG.s.json") == "IMG.JPG"
+    assert sidecar.media_of("IMG.JPG.other.json") is None
+    assert sidecar.media_of("metadata.json") is None
     assert (
-        merge.is_media("a.JPG")
-        and merge.is_media("b.mp4")
-        and not merge.is_media("notes.txt")
-        and not merge.is_media("jpg")
+        sidecar.is_item("a.JPG")
+        and sidecar.is_item("b.mp4")
+        and not sidecar.is_item("notes.txt")
+        and not sidecar.is_item("jpg")
     )
 
 
@@ -227,4 +227,4 @@ def test_repair_brings_back_the_overwritten_photo_and_its_metadata_from_an_archi
 
 @pytest.mark.parametrize("ident", ["short", "has space and is long enough", "x" * 200])
 def test_odd_ids_are_not_used(ident):
-    assert merge.ID_RE.match(ident) is None
+    assert sidecar.ID_RE.match(ident) is None

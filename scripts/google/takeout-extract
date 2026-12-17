@@ -16,6 +16,7 @@
 # Doc: README.md and docs/platforms.md
 set -uo pipefail
 SAFE_EXTRACT=${SAFE_EXTRACT:-strata-takeout-safe-extract}   # tools from this repo (scripts/install.sh); tests override them
+MERGE=${MERGE:-strata-takeout-merge}
 FILECAT=${FILECAT:-filecat}
 # No path defaults: the job passes EXPORTS_ROOT and STAGE (REQUIRE_MOUNTPOINT=1: refuse to run when EXPORTS_ROOT is not a mount point; NTFY_SEND: optional notifier command).
 ROOT=${EXPORTS_ROOT:?set EXPORTS_ROOT (where the exports disk is mounted)}/google-takeout
@@ -26,7 +27,11 @@ flock -n 8 || { echo "takeout-extract already running"; exit 0; }
 if [ -n "${REQUIRE_MOUNTPOINT:-}" ] && ! mountpoint -q "$EXPORTS_ROOT"; then echo "$EXPORTS_ROOT is not mounted" >&2; exit 1; fi
 STAGE=${STAGE:?set STAGE (fast scratch folder for archives waiting to be extracted)}
 A="$ROOT/archives"; X=${EXTRACT_ROOT:-$EXPORTS_ROOT/gt}; DN="$ROOT/done"; LO="$ROOT/loose"; M="$ROOT/.extracted"
-mkdir -p "$STAGE" "$A" "$X" "$DN" "$LO" "$M"
+# Each archive is extracted here first and then merged into $X by strata-takeout-merge, which keeps different photos that share a path
+# (Google numbers duplicate names per archive, so one path can be several photos across the archives of one export). Same filesystem as $X,
+# so the merge moves files by rename and writes nothing twice.
+MERGE_STAGE=${MERGE_STAGE:-$X.staging}
+mkdir -p "$STAGE" "$A" "$X" "$DN" "$LO" "$M" "$MERGE_STAGE"
 # duplicate-named files on Drive were renamed to NAME-1.zip, NAME-2.zip by takeout-pull (list in $ROOT/dupes.tsv: NAME.zip<TAB>count).
 # They are different data from the same export: extract them only once all twins are here, and oldest modification time first.
 declare -A DUP; [ -f "$ROOT/dupes.tsv" ] && while IFS=$'\t' read -r dn dk; do [ -n "$dn" ] && DUP["$dn"]=$dk; done < "$ROOT/dupes.tsv"
@@ -58,25 +63,30 @@ while IFS=$'\t' read -r ts part f; do
       mk="$M/$(echo -n "$b" | tr '/' '_').done"
       if [ "$DRY" = 1 ]; then echo "would extract $b (ts $ts)"; continue; fi
       if [ ! -e "$mk" ]; then
+        W="$MERGE_STAGE/${b//\//_}"; rm -rf "$W"; mkdir -p "$W"; damaged=0
         # bsdtar reads zip/tar/tgz alike; --strip-components=1 drops the leading "Takeout/" to keep paths short (limits: 255 per name, 4096 per path, and 260 on Windows shares)
-        if ! bsdtar -xf "$f" -C "$X" --strip-components=1 --no-same-owner --no-same-permissions --exclude "Takeout/Drive/Takeout" --exclude "Takeout/Drive/Takeout/*" 2>"$M/bsdtar.err"; then
+        if ! bsdtar -xf "$f" -C "$W" --strip-components=1 --no-same-owner --no-same-permissions --exclude "Takeout/Drive/Takeout" --exclude "Takeout/Drive/Takeout/*" 2>"$M/bsdtar.err"; then
           # most likely a name the filesystem refuses (>255 bytes): redo with names cut + hashed, renames logged in $ROOT/renamed.tsv
           echo "bsdtar failed on $b ($(head -c 200 "$M/bsdtar.err" | head -1)); retrying with takeout-extract-safe" >&2
-          : > "$M/safe.err"
-          if ! $SAFE_EXTRACT "$f" "$X" "$ROOT/renamed.tsv" 2>"$M/safe.err"; then cat "$M/safe.err" >&2; echo "extract failed: $b" >&2; rc=1; continue; fi
+          rm -rf "$W"; mkdir -p "$W"; : > "$M/safe.err"
+          if ! $SAFE_EXTRACT "$f" "$W" "$ROOT/renamed.tsv" 2>"$M/safe.err"; then cat "$M/safe.err" >&2; echo "extract failed: $b" >&2; rm -rf "$W"; rc=1; continue; fi
           cat "$M/safe.err" >&2
-          # a truncated download: the complete entries are extracted, the archive counts as partial and its Drive copy stays
-          if grep -q 'skipped (damaged)' "$M/safe.err"; then
-            touch "$M/$b.partial" || { echo "could not mark $b partial: kept in stage" >&2; rc=1; continue; }
-            # confirmed damaged: its Drive copy goes to bad/ on Drive, out of the pipeline, to keep it apart for a re-export
-            pend="$ROOT/.drive-pending/$b"
-            if [ -f "$pend" ]; then
-              src=$(cat "$pend")
-              if rclone moveto "$src" "${src%/*}/bad/$b" --drive-acknowledge-abuse 2>>"$M/rclone-delete.err"; then rm -f "$pend"; echo "partial: $b (damaged entries skipped); Drive copy moved to bad/" >&2
-              else echo "partial: $b: could not move the Drive copy to bad/; kept in stage to retry: see $M/rclone-delete.err" >&2; rc=1; continue; fi
-            else
-              echo "partial: $b (damaged entries skipped; no Drive copy recorded)" >&2
-            fi
+          grep -q 'skipped (damaged)' "$M/safe.err" && damaged=1
+        fi
+        # into the tree: a file whose path is taken by a different photo (another Google id) is kept beside it, both named with their id
+        if ! $MERGE merge "$W" "$X" --archive "$b" --map "$ROOT/renamed.tsv" 2>"$M/merge.err"; then cat "$M/merge.err" >&2; echo "merge failed: $b (extracted files kept in $W)" >&2; rc=1; continue; fi
+        cat "$M/merge.err" >&2
+        if [ "$damaged" = 1 ]; then
+          # a truncated download: the complete entries are in the tree, the archive counts as partial and its Drive copy stays
+          touch "$M/$b.partial" || { echo "could not mark $b partial: kept in stage" >&2; rc=1; continue; }
+          # confirmed damaged: its Drive copy goes to bad/ on Drive, out of the pipeline, to keep it apart for a re-export
+          pend="$ROOT/.drive-pending/$b"
+          if [ -f "$pend" ]; then
+            src=$(cat "$pend")
+            if rclone moveto "$src" "${src%/*}/bad/$b" --drive-acknowledge-abuse 2>>"$M/rclone-delete.err"; then rm -f "$pend"; echo "partial: $b (damaged entries skipped); Drive copy moved to bad/" >&2
+            else echo "partial: $b: could not move the Drive copy to bad/; kept in stage to retry: see $M/rclone-delete.err" >&2; rc=1; continue; fi
+          else
+            echo "partial: $b (damaged entries skipped; no Drive copy recorded)" >&2
           fi
         fi
         touch "$mk"; n=$((n+1)); echo "extracted $b"

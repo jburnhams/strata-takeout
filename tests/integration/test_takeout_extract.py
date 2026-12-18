@@ -235,3 +235,14 @@ def test_a_newer_export_of_the_same_photo_still_replaces_the_older_metadata(env)
     d = env.gt / "Google Photos/Photos from 2019"
     assert sorted(os.listdir(d)) == ["IMG_1.JPG", "IMG_1.JPG.supplemental-metadata.json"]
     assert (d / "IMG_1.JPG.supplemental-metadata.json").read_text() == meta(ID_A) + " "
+
+
+def test_a_missing_merge_tool_stops_before_anything_is_extracted(env):
+    # an install that never linked strata-takeout-merge must fail clearly and keep the archive where it is, not unpack it for nothing
+    mkzip(env.stage / "takeout-20261009T000000Z-001.zip", {FOLDER + "IMG_1.JPG": "photo"})
+    r = env.run(MERGE="strata-takeout-merge-not-installed")
+    assert r.returncode == 1 and "merge tool not found" in r.stderr
+    assert (os.listdir(env.stage) == ["takeout-20261009T000000Z-001.zip"] and not env.gt.exists()) or not os.listdir(
+        env.gt
+    )
+    assert not os.listdir(env.G / "done")

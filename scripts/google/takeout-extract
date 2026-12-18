@@ -63,6 +63,8 @@ while IFS=$'\t' read -r ts part f; do
       mk="$M/$(echo -n "$b" | tr '/' '_').done"
       if [ "$DRY" = 1 ]; then echo "would extract $b (ts $ts)"; continue; fi
       if [ ! -e "$mk" ]; then
+        # nothing is extracted if the merge tool is missing: every archive would otherwise fail one by one after being unpacked for nothing
+        if ! command -v "${MERGE%% *}" >/dev/null 2>&1; then echo "merge tool not found: $MERGE (scripts/install.sh links strata-takeout-merge); $b not extracted" >&2; rc=1; continue; fi
         W="$MERGE_STAGE/${b//\//_}"; rm -rf "$W"; mkdir -p "$W"; damaged=0
         # bsdtar reads zip/tar/tgz alike; --strip-components=1 drops the leading "Takeout/" to keep paths short (limits: 255 per name, 4096 per path, and 260 on Windows shares)
         if ! bsdtar -xf "$f" -C "$W" --strip-components=1 --no-same-owner --no-same-permissions --exclude "Takeout/Drive/Takeout" --exclude "Takeout/Drive/Takeout/*" 2>"$M/bsdtar.err"; then

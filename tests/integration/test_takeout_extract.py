@@ -6,6 +6,7 @@ import subprocess
 import sys
 import time
 import zipfile
+import zlib
 
 import pytest
 
@@ -36,6 +37,7 @@ def env(tmp_path):
         SETTLE="0",
         TAKEOUT_RUNNING="0",
         SAFE_EXTRACT=f"{sys.executable} -m strata_takeout.safe_extract",
+        MERGE=f"{sys.executable} -m strata_takeout.merge",
         FILECAT="true",
         PYTHONPATH=os.path.join(REPO, "src"),
     )
@@ -174,3 +176,73 @@ def test_a_partial_extract_keeps_its_drive_copy(env, tmp_path):
     assert "deletefile" not in log.read_text()
     assert f"moveto remote:Takeout/{name} remote:Takeout/bad/{name}" in log.read_text()
     assert not (pend / name).exists()
+
+
+ID_A, ID_B = "AF1Qip" + "A" * 38, "AF1Qip" + "B" * 38
+FOLDER = "Takeout/Google Photos/Photos from 2019/"
+
+
+def crc(body):
+    return f"{zlib.crc32(body.encode()):08x}"
+
+
+def meta(ident):
+    return f'{{"title": "IMG_1.JPG", "url": "https://photos.example.test/photo/{ident}"}}'
+
+
+def test_two_photos_with_one_path_in_one_export_are_both_kept(env):
+    # Google splits an export so that a photo and its metadata are usually in different archives, and numbers duplicate names per archive:
+    # two archives can hold different photos under one path, and each photo's metadata can be in a third
+    mkzip(env.stage / "takeout-20261009T000000Z-1-001.zip", {FOLDER + "IMG_1.JPG": "first photo"})
+    mkzip(
+        env.stage / "takeout-20261009T000000Z-1-002.zip",
+        {FOLDER + "IMG_1.JPG": "second photo", FOLDER + "IMG_1.JPG.supplemental-metadata.json": meta(ID_B)},
+    )
+    mkzip(
+        env.stage / "takeout-20261009T000000Z-1-003.zip", {FOLDER + "IMG_1.JPG.supplemental-metadata.json": meta(ID_A)}
+    )
+    r = env.run()
+    assert r.returncode == 0, r.stderr
+    d = env.gt / "Google Photos/Photos from 2019"
+    assert sorted(os.listdir(d)) == sorted(
+        [
+            f"IMG_1~{crc('first photo')}.JPG",
+            f"IMG_1~{crc('second photo')}.JPG",
+            f"IMG_1.JPG.supplemental-metadata~{ID_A}.json",
+            f"IMG_1.JPG.supplemental-metadata~{ID_B}.json",
+        ]
+    )  # nothing under the plain names, nothing lost
+    assert (d / f"IMG_1~{crc('first photo')}.JPG").read_text() == "first photo"
+    mapped = (env.G / "renamed.tsv").read_text()
+    assert (
+        f"Google Photos/Photos from 2019/IMG_1.JPG\tGoogle Photos/Photos from 2019/IMG_1~{crc('second photo')}.JPG"
+        in mapped
+    )
+    assert not os.listdir(env.stage) and not os.listdir(f"{env.gt}.staging")
+
+
+def test_a_newer_export_of_the_same_photo_still_replaces_the_older_metadata(env):
+    mkzip(
+        env.G / "archives/takeout-20260209T000000Z-001.zip",
+        {FOLDER + "IMG_1.JPG": "photo", FOLDER + "IMG_1.JPG.supplemental-metadata.json": meta(ID_A)},
+    )
+    mkzip(
+        env.stage / "takeout-20261009T000000Z-001.zip",
+        {FOLDER + "IMG_1.JPG": "photo", FOLDER + "IMG_1.JPG.supplemental-metadata.json": meta(ID_A) + " "},
+    )
+    r = env.run()
+    assert r.returncode == 0, r.stderr
+    d = env.gt / "Google Photos/Photos from 2019"
+    assert sorted(os.listdir(d)) == ["IMG_1.JPG", "IMG_1.JPG.supplemental-metadata.json"]
+    assert (d / "IMG_1.JPG.supplemental-metadata.json").read_text() == meta(ID_A) + " "
+
+
+def test_a_missing_merge_tool_stops_before_anything_is_extracted(env):
+    # an install that never linked strata-takeout-merge must fail clearly and keep the archive where it is, not unpack it for nothing
+    mkzip(env.stage / "takeout-20261009T000000Z-001.zip", {FOLDER + "IMG_1.JPG": "photo"})
+    r = env.run(MERGE="strata-takeout-merge-not-installed")
+    assert r.returncode == 1 and "merge tool not found" in r.stderr
+    assert (os.listdir(env.stage) == ["takeout-20261009T000000Z-001.zip"] and not env.gt.exists()) or not os.listdir(
+        env.gt
+    )
+    assert not os.listdir(env.G / "done")

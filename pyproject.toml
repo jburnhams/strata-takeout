@@ -30,6 +30,7 @@ pst = ["libpff-python>=20261030"]    # optional, for an Outlook .pst: recovers t
 
 [project.scripts]
 strata-takeout-safe-extract = "strata_takeout.safe_extract:main"
+strata-takeout-merge = "strata_takeout.merge:main"
 strata-takeout-inbox = "strata_takeout.inbox:main"
 strata-takeout-nested = "strata_takeout.nested:main"
 strata-takeout-youtube = "strata_takeout.youtube.cli:main"

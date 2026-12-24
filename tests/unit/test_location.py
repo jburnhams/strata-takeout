@@ -291,6 +291,22 @@ def test_missing_input_never_wipes(db_env, db_engine, tmp_path):
     assert parse.height(float("nan")) is None
 
 
+def test_nothing_is_open_while_inputs_are_read(db_env, db_engine, tmp_path):
+    for n in range(3):
+        gpx(tmp_path / f"{n}.gpx", T0 + timedelta(days=n))
+    with Session(db_engine) as s:
+        ingest.account_of(s, "me")
+
+        def slow():
+            assert not s.in_transaction()
+            yield parse.Fix(T0, 1, 1, ext_id="a")
+
+        assert ingest.replace_points(s, "me", "google-photos", "all", slow()) == 1
+        s.commit()
+        ingest.activities(s, "me", "garmin", tmp_path)
+        assert not s.in_transaction()
+
+
 def test_cli_needs_a_source(capsys):
     assert cli.main(["sync", "me"]) == 2
 

@@ -6,6 +6,8 @@ from datetime import UTC, datetime
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
+from strata_takeout.transactions import release
+
 from .models import Point, Track, Trip, Visit
 
 # Best first. A window of time takes its points from the best source that has any in it.
@@ -84,6 +86,7 @@ def timeline(session: Session, account: str) -> int:
             Point.account == account
         )
     ).all()
+    release(session)  # millions of rows take a while to weigh
     best: dict[int, int] = {}
     live = []
     for r in rows:

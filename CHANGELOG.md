@@ -2,6 +2,15 @@
 
 Newest first, grouped by day. One entry per change, in the same commit or PR as the change.
 
+## 2026-12-24: Python 3.13 or later
+
+- `requires-python`, `uv.lock` and the lint and type-check targets now say 3.13, the version CI and the deployments already run.
+
+## 2026-12-24: one CI job per PR
+
+- `.github/workflows/ci.yml`: one Linux job with parallel steps replaces the separate jobs a PR waited for.
+- `.github/workflows/extended.yml`: other platforms and older Pythons, which nothing waits for.
+
 ## 2026-12-24
 
 **PostGIS for the location schema**

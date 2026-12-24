@@ -147,7 +147,7 @@ class IdleCheckingClient(FakeClient):
         super().__init__()
         self.session, self.texts = session, 0
 
-    def run_many(self, role, items, app, **kw):
+    def run_many(self, role, items, app, priority="normal", model=None, options=None, batch=None, timeout=None, **kw):
         if any(i["texts"] for i in items):  # the model probe too, which comes first
             assert not self.session.in_transaction(), "the embedding service was called inside a transaction"
             self.texts += 1

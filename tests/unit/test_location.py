@@ -362,6 +362,7 @@ def test_segments_cut_stays_journeys_and_gaps():
     fixes[5] = journeys.Fix(fixes[5].at, 52.0, -1.0, "x")  # one wild position, straight back
     kinds = [s.kind for s in journeys.segments(fixes)]
     assert kinds == ["stay", "journey", "stay"]
+    assert all(f.lat < 51.5 for s in journeys.segments(fixes) for f in s.fixes)  # the wild one is gone
     later = journeys.Fix(fixes[-1].at + timedelta(hours=3), 53.0, -1.0, "x")
     assert [s.kind for s in journeys.segments([*fixes, later])] == ["stay", "journey", "stay", "gap"]
     quiet = journeys.Fix(fixes[-1].at + timedelta(hours=9), 51.05, -1.0, "x")  # silent, but not moved
@@ -390,3 +391,24 @@ def test_rebuild_makes_an_activity_one_journey(db_env, db_engine, tmp_path):
         assert s.execute(select(Stay.name)).scalar_one() == "Somewhere"
         if db_engine.dialect.name == "postgresql":
             assert s.execute(text("SELECT public.ST_NPoints(line) FROM journey_lines")).scalar() == got.fixes
+
+
+def test_rebuild_labels_from_google_or_speed_and_marks_gaps(db_env, db_engine):
+    def walk(start, lat, minutes=40):
+        here = [(20, lat), (10, lat + 0.02), (10, lat + 0.02)][: 3 if minutes == 40 else 1]
+        fixes = path(*here)
+        return [parse.Fix(f.at + start, f.lat, f.lon, ext_id=f"{start}{n}") for n, f in enumerate(fixes)]
+
+    with Session(db_engine) as s:
+        fixes = [*walk(timedelta(0), 51.0), *walk(timedelta(hours=5), 52.0), *walk(timedelta(days=1), 53.0)]
+        ingest.replace_points(s, "me", "google-records", "all", fixes)
+        s.add(Trip(account="me", source="google-records", start_at=T0 + timedelta(minutes=20),
+                   end_at=T0 + timedelta(minutes=30), start_lat=51, start_lon=-1, end_lat=51.02, end_lon=-1,
+                   mode="IN_BUS", used=True))  # fmt: skip
+        merge.timeline(s, "me")
+        s.commit()
+        journeys.rebuild(s, "me")
+        got = s.execute(select(Journey).order_by(Journey.start_at)).scalars().all()
+        assert [j.kind for j in got] == ["journey", "gap", "journey", "gap", "journey"]
+        assert (got[0].mode, got[0].mode_from, got[0].legs[0]["mode"]) == ("bus", "google", "IN_BUS")
+        assert (got[2].mode_from, got[2].track_id, got[2].legs) == ("speed", None, None)

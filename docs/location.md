@@ -40,7 +40,8 @@ Rebuilt on every sync from the merged timeline (`location.journeys`), leaving ou
   (`mode_from` says which); `legs` keeps every Google trip inside it.
 - `kind='gap'`: the place changed and nothing was recorded for 30 minutes or more. It has no route.
 - `stays`: 5 minutes or more within 150 m, named from the visit that overlaps it most.
-- `journey_lines` (PostGIS): the journeys with their route as `line`.
+- `journey_lines` (PostGIS): the journeys with their route as `line`, drawn from every sound position in the journey's
+  time, so a wild one that the cutting ignored still shows.
 
 ## Spatial queries (PostGIS)
 Needs the `postgis` extension (on the server, and on the machine running the tests); a superuser creates it once per

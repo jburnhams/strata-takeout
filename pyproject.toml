@@ -7,7 +7,7 @@ name = "strata-takeout"
 version = "0.1.0"
 description = "Download, extract and catalogue data exports from cloud platforms (Google Takeout first)"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.13"
 dependencies = []                      # the core is standard library only; the scripts use rclone, bsdtar and (optionally) strata-filecat
 
 [project.optional-dependencies]
@@ -101,7 +101,7 @@ fail_under = 70
 
 [tool.ruff]
 line-length = 120
-target-version = "py311"
+target-version = "py313"
 extend-exclude = ["build"]
 
 [tool.ruff.lint]
@@ -132,7 +132,7 @@ ignore = [
 
 [tool.pyright]
 include = ["src"]
-pythonVersion = "3.11"
+pythonVersion = "3.13"
 typeCheckingMode = "basic"
 # Ratchet: files listed here are checked strictly; the rest (typed in follow-up PRs) in basic mode. Add a file when it is fully annotated; never remove one.
 strict = ["src/strata_takeout/__init__.py"]

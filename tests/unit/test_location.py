@@ -322,3 +322,9 @@ def test_postgis_views_find_places_near(db_env, db_engine):
         near = "public.ST_SetSRID(public.ST_MakePoint(-1.0, 51.001), 4326)::public.geography"
         found = s.execute(text(f"SELECT ext_id FROM positions WHERE public.ST_DWithin(geog, {near}, 500)")).all()
         assert [r.ext_id for r in found] == ["near"]
+        s.add(Visit(account="me", source="google-records", start_at=T0, end_at=T0 + timedelta(hours=1), lat=51.0,
+                    lon=-1.0))  # fmt: skip
+        ingest.replace_points(s, "me", "garmin", "all", [parse.Fix(T0, 51.0, -1.0, ext_id="run"),
+                              parse.Fix(T0 + timedelta(seconds=30), 51.01, -1.0, ext_id="run2")])  # fmt: skip
+        assert s.execute(text(f"SELECT count(*) FROM stops WHERE public.ST_DWithin(geog, {near}, 500)")).scalar() == 1
+        assert s.execute(text("SELECT public.ST_NPoints(line) FROM track_lines")).scalars().all() == [1, 1]

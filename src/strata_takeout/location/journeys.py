@@ -25,6 +25,7 @@ STAY_SECONDS = 300
 GAP_SECONDS = 1800
 MIN_JOURNEY_METRES = 250  # less than this from where it began is jitter around a place
 SPIKE_METRES = 500
+FLIGHT_METRES = 150_000  # nothing shorter is called a flight: positions jumping about look just as fast
 SPIKE_SPEED = 100  # m/s
 
 
@@ -141,7 +142,7 @@ def speed_mode(fixes: Sequence[Fix]) -> str:
         return "unknown"
     fast = speeds[int(len(speeds) * 0.85)]
     if fast > 80:
-        return "flying"
+        return "flying" if metres(fixes[0], fixes[-1]) >= FLIGHT_METRES else "unknown"
     if fast >= 7:
         return "vehicle"
     return "walking" if fast < 2.5 else "unknown"

@@ -367,6 +367,8 @@ def test_segments_cut_stays_journeys_and_gaps():
     quiet = journeys.Fix(fixes[-1].at + timedelta(hours=9), 51.05, -1.0, "x")  # silent, but not moved
     assert [s.kind for s in journeys.segments([*fixes, quiet])] == ["stay", "journey", "stay"]
     assert journeys.speed_mode(path((1, 51.0), (10, 51.1))) == "vehicle"
+    assert journeys.speed_mode(path((1, 51.0), (10, 56.0))) == "flying"
+    assert journeys.speed_mode(path((1, 51.0), (1, 51.1), (10, 51.0))) != "flying"  # there and back: a jump
 
 
 def test_rebuild_makes_an_activity_one_journey(db_env, db_engine, tmp_path):

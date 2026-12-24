@@ -86,7 +86,7 @@ def activities(
     workers: int = 1,
 ) -> tuple[int, int, list[str]]:
     """Every activity file under `root`, one source row each: (files loaded, unchanged, unreadable names). Commits
-    every 200 files, so a long first load that is stopped carries on where it was."""
+    after each file, so a long first load that is stopped carries on where it was."""
     if not root.is_dir():
         raise FileNotFoundError(f"{source}: no folder {root}")
     account_of(session, account)
@@ -122,32 +122,28 @@ def activities(
             _insert(session, _points(account, source, ext_id, parse.thin(fixes)))
             rows += len(fixes)
         _record(session, account, source, key, st.st_size, st.st_mtime_ns, rows)
+        session.commit()  # a file is whole on its own, and nothing may stay open while the next one parses
         loaded += 1
         if loaded % 200 == 0:
-            session.commit()
             progress(f"{source}: {loaded} of {len(changed)} files")
-    session.flush()
     return loaded, same, bad
 
 
 def replace_points(session: Session, account: str, source: str, key: str, fixes: Iterable[parse.Fix], size: int = 0,
                    mtime: int = 0) -> int:  # fmt: skip
-    """Make `source`'s points exactly `fixes` (the first of each ext_id), streaming: a history runs to millions."""
+    """Make `source`'s points exactly `fixes` (the first of each ext_id). The fixes are read in full first, with no
+    transaction open: reading a photo library or a history over the network takes far longer than the server allows."""
+    release(session)
+    unique: dict[str, parse.Fix] = {}
+    for f in fixes:
+        unique.setdefault(f.ext_id, f)
     account_of(session, account)
     session.execute(delete(Point).where(Point.account == account, Point.source == source))
-    seen: set[str] = set()
-    batch: list[parse.Fix] = []
-    for f in fixes:
-        if f.ext_id in seen:
-            continue
-        seen.add(f.ext_id)
-        batch.append(f)
-        if len(batch) == BATCH:
-            _insert(session, _points(account, source, "", batch))
-            batch = []
-    _insert(session, _points(account, source, "", batch))
-    _record(session, account, source, key, size, mtime, len(seen))
-    return len(seen)
+    rows = list(unique.values())
+    for i in range(0, len(rows), BATCH):
+        _insert(session, _points(account, source, "", rows[i : i + BATCH]))
+    _record(session, account, source, key, size, mtime, len(rows))
+    return len(rows)
 
 
 def file_points(session: Session, account: str, source: str, files: list[Path],

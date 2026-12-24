@@ -11,5 +11,6 @@ Type=oneshot
 ExecStart=%h/.local/bin/strata-takeout-location sync ${LOCATION_ACCOUNT} --garmin ${LOCATION_GARMIN} --strava ${LOCATION_STRAVA} --google-photos ${LOCATION_PHOTOS} --google-activity ${LOCATION_ACTIVITY} --google-location ${LOCATION_HISTORY} --google-location ${LOCATION_HISTORY_OLD} --timeline ${LOCATION_TIMELINE} --iphone-backup ${LOCATION_BACKUP} --password-file ${LOCATION_PASSWORD_FILE}
 # Real shared Postgres is opt-in; the database's name comes from the deployment's drop-in.
 Environment=STRATA_DB_LIVE=1
+Environment=PYTHONUNBUFFERED=1
 TimeoutStartSec=6h
 Nice=10

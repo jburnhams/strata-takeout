@@ -7,7 +7,7 @@ import zipfile
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 from strata_python.db.testing import test_migrations, test_schema_matches_models  # noqa: F401
 
@@ -309,3 +309,22 @@ def test_nothing_is_open_while_inputs_are_read(db_env, db_engine, tmp_path):
 
 def test_cli_needs_a_source(capsys):
     assert cli.main(["sync", "me"]) == 2
+
+
+def test_postgis_views_find_places_near(db_env, db_engine):
+    if db_engine.dialect.name != "postgresql":
+        with Session(db_engine) as s:  # SQLite has the tables without the spatial extras
+            assert s.scalar(select(func.count()).select_from(Point)) == 0
+        return
+    with Session(db_engine) as s:
+        ingest.replace_points(s, "me", "google-records", "all", [parse.Fix(T0, 51.0, -1.0, ext_id="near"),
+                              parse.Fix(T0, 52.0, -1.0, ext_id="far")])  # fmt: skip
+        near = "public.ST_SetSRID(public.ST_MakePoint(-1.0, 51.001), 4326)::public.geography"
+        found = s.execute(text(f"SELECT ext_id FROM positions WHERE public.ST_DWithin(geog, {near}, 500)")).all()
+        assert [r.ext_id for r in found] == ["near"]
+        s.add(Visit(account="me", source="google-records", start_at=T0, end_at=T0 + timedelta(hours=1), lat=51.0,
+                    lon=-1.0))  # fmt: skip
+        ingest.replace_points(s, "me", "garmin", "all", [parse.Fix(T0, 51.0, -1.0, ext_id="run"),
+                              parse.Fix(T0 + timedelta(seconds=30), 51.01, -1.0, ext_id="run2")])  # fmt: skip
+        assert s.execute(text(f"SELECT count(*) FROM stops WHERE public.ST_DWithin(geog, {near}, 500)")).scalar() == 1
+        assert s.execute(text("SELECT public.ST_NPoints(line) FROM track_lines")).scalars().all() == [1, 1]

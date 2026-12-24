@@ -147,11 +147,11 @@ class IdleCheckingClient(FakeClient):
         super().__init__()
         self.session, self.texts = session, 0
 
-    def run_many(self, role, items, app, priority="normal", model=None, options=None, batch=None, timeout=None, **kw):
+    def run_many(self, role, items, app, priority="normal", model=None, options=None, batch=None, timeout=None):
         if any(i["texts"] for i in items):  # the model probe too, which comes first
             assert not self.session.in_transaction(), "the embedding service was called inside a transaction"
             self.texts += 1
-        return super().run_many(role, items, app, **kw)
+        return super().run_many(role, items, app, priority, model, options, batch, timeout)
 
 
 def test_gmail_embedding_calls_the_service_outside_a_transaction(db_engine):

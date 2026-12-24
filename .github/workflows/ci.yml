@@ -1,0 +1,53 @@
+# The one job a PR waits for. Jobs queue for a runner far longer than they run, so everything a merge needs is in this
+# single Linux job, with parallel steps where the work is independent. Add checks as steps here, not as new jobs.
+# Other platforms run apart, in extended.yml, which nothing waits for.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        fetch-depth: 0
+    - name: betterleaks (full history, then working tree)
+      run: |
+        v=1.10.0
+        curl -fsSL -o bl.tgz "https://github.com/betterleaks/betterleaks/releases/download/v${v}/betterleaks_${v}_linux_x64.tar.gz"
+        curl -fsSL -o checksums.txt "https://github.com/betterleaks/betterleaks/releases/download/v${v}/checksums.txt"
+        grep " betterleaks_${v}_linux_x64.tar.gz\$" checksums.txt | sed "s| betterleaks_${v}_linux_x64.tar.gz\$| bl.tgz|" | sha256sum -c -
+        tar -xzf bl.tgz betterleaks
+        ./betterleaks git --no-banner -v .
+        ./betterleaks dir --no-banner -v .
+    - name: TruffleHog
+      uses: trufflesecurity/trufflehog@1b6c76a75e7c73c7b84fab503cc15fe4d3b1a821
+      with:
+        extra_args: --results=verified,unknown
+    - uses: astral-sh/setup-uv@v7
+      with:
+        python-version: '3.13'
+        enable-cache: true
+    - name: Install bsdtar (the extractor and its tests use it)
+      run: sudo apt-get update && sudo apt-get install -y libarchive-tools
+    - name: Install PostGIS (the location schema's spatial indexes; tests run a private server from these binaries)
+      run: sudo apt-get install -y "postgresql-$(ls /usr/lib/postgresql | sort -V | tail -1)-postgis-3"
+    - name: Python dependencies
+      run: uv sync --locked --all-extras
+    - name: Python checks and tests
+      run: |-
+        uv run --no-sync strata-check --fast
+        uv run --no-sync pytest --cov --cov-report=term

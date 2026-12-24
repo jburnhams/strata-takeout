@@ -1,14 +1,23 @@
 """Decide what counts: which recordings are copies of another, and which points make the one timeline."""
 
+from bisect import bisect_left
 from datetime import UTC, datetime
 
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from .models import Point, Track
+from .models import Point, Track, Trip, Visit
 
 # Best first. A window of time takes its points from the best source that has any in it.
-PRIORITY = ("garmin", "strava", "iphone-photos", "google-photos", "google-records", "google-activity")
+PRIORITY = (
+    "garmin",
+    "strava",
+    "iphone-photos",
+    "google-photos",
+    "google-records",
+    "google-timeline",
+    "google-activity",
+)
 # A position this vague (a cell tower, a town-sized area) never displaces another source.
 VAGUE_METRES = 500
 VAGUE = len(PRIORITY) + 1
@@ -88,3 +97,43 @@ def timeline(session: Session, account: str) -> int:
     for i in range(0, len(used), 5000):
         session.execute(update(Point).where(Point.id.in_(used[i : i + 5000])).values(used=True))
     return session.scalar(select(func.count()).select_from(Point).where(Point.account == account, Point.used)) or 0
+
+
+def stays(session: Session, account: str) -> int:
+    """Pick the visits and trips that count: the phone export's, plus Location History's wherever the export has nothing
+    at that time. The export names no places, so it takes names from Location History by place id. Returns the visits."""
+    names = {
+        r.place_id: (r.name, r.address)
+        for r in session.execute(
+            select(Visit.place_id, Visit.name, Visit.address).where(
+                Visit.account == account, Visit.source == "google-records", Visit.name.is_not(None)
+            )
+        )
+        if r.place_id
+    }
+    for v in session.scalars(select(Visit).where(Visit.account == account, Visit.source == "google-timeline")):
+        if v.place_id in names:
+            v.name, v.address = names[v.place_id]
+    for model in (Visit, Trip):
+        rows = session.execute(
+            select(model.id, model.source, model.start_at, model.end_at).where(model.account == account)
+        ).all()
+        primary = sorted((_utc(r.start_at), _utc(r.end_at)) for r in rows if r.source == "google-timeline")
+        starts = [a for a, _ in primary]
+        latest: list[datetime] = []  # the latest end among the first n, as entries can nest
+        for _, end in primary:
+            latest.append(max(end, latest[-1]) if latest else end)
+
+        def covered(a: datetime, b: datetime) -> bool:
+            n = bisect_left(starts, b)
+            return n > 0 and latest[n - 1] > a
+
+        used = [r.id for r in rows if r.source == "google-timeline" or not covered(_utc(r.start_at), _utc(r.end_at))]
+        session.execute(update(model).where(model.account == account).values(used=False))
+        for i in range(0, len(used), 5000):
+            session.execute(update(model).where(model.id.in_(used[i : i + 5000])).values(used=True))
+    session.flush()
+    return (
+        session.scalar(select(func.count()).select_from(Visit).where(Visit.account == account, Visit.used.is_(True)))
+        or 0
+    )

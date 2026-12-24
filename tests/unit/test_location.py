@@ -206,5 +206,54 @@ def test_location_history_copies_are_united(db_env, db_engine, tmp_path):
         assert merge.timeline(s, "me") == 3  # the vague fix loses its window to the sharp one
 
 
+def test_timeline_export_and_stays(db_env, db_engine, tmp_path):
+    def entry(hour, end, **kind):
+        return {
+            "startTime": f"2020-03-01T{hour:02}:00:00.000+00:00",
+            "endTime": f"2020-03-01T{end:02}:00:00.000+00:00",
+            **kind,
+        }
+
+    export = tmp_path / "Timeline.json"
+    export.write_text(
+        json.dumps(
+            [
+                entry(9, 10, visit={"topCandidate": {"placeLocation": "geo:51.0,-1.0", "placeID": "p1", "semanticType": "Home"}}),
+                entry(10, 11, activity={"start": "geo:51.0,-1.0", "end": "geo:51.1,-1.0", "distanceMeters": "1000",
+                                        "topCandidate": {"type": "walking"}}),
+                entry(10, 12, timelinePath=[{"point": "geo:51.05,-1.0", "durationMinutesOffsetFromStartTime": "30"}]),
+            ]
+        )
+    )  # fmt: skip
+    old = tmp_path / "old" / "Semantic Location History"
+    old.mkdir(parents=True)
+    where = {"latitudeE7": 510000000, "longitudeE7": -10000000, "placeId": "p1", "name": "Hall"}
+    spans = [("09:05", "09:55"), ("14:00", "15:00")]
+    old.joinpath("m.json").write_text(
+        json.dumps({"timelineObjects": [
+            {"placeVisit": {"location": where, "duration": {"startTimestamp": f"2020-03-01T{a}:00Z",
+                                                            "endTimestamp": f"2020-03-01T{b}:00Z"}}}
+            for a, b in spans]})
+    )  # fmt: skip
+    with Session(db_engine) as s:
+        assert ingest.location_history(s, "me", [tmp_path / "old"]) == (0, 2, 0)
+        assert ingest.timeline_export(s, "me", export) == (3, 1, 1)
+        assert ingest.timeline_export(s, "me", export) is None
+        assert merge.stays(s, "me") == 2
+        got = s.execute(select(Visit.source, Visit.name, Visit.used).order_by(Visit.start_at, Visit.source)).all()
+        assert [tuple(r) for r in got] == [
+            ("google-timeline", "Hall", True),
+            ("google-records", "Hall", False),
+            ("google-records", "Hall", True),
+        ]
+
+
+def test_android_timeline_is_refused(tmp_path):
+    f = tmp_path / "Timeline.json"
+    f.write_text("{}")
+    with pytest.raises(ValueError, match="iOS"):
+        parse.timeline_export(f)
+
+
 def test_cli_needs_a_source(capsys):
     assert cli.main(["sync", "me"]) == 2

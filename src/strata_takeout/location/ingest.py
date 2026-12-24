@@ -157,8 +157,26 @@ def location_history(
         return None
     n = replace_points(session, account, "google-records", "all", parse.google_records(raw), size, mtime)
     visits, trips = parse.semantic_history(semantic)
+    _stays(session, account, "google-records", visits, trips)
+    return n, len(visits), len(trips)
+
+
+def _stays(session: Session, account: str, source: str, visits: list[dict], trips: list[dict]) -> None:
     for model, rows in ((Visit, visits), (Trip, trips)):
-        session.execute(delete(model).where(model.account == account))
+        session.execute(delete(model).where(model.account == account, model.source == source))
         for i in range(0, len(rows), BATCH):
-            session.execute(insert(model), [dict(account=account, **r) for r in rows[i : i + BATCH]])
+            session.execute(
+                insert(model), [dict(account=account, source=source, used=False, **r) for r in rows[i : i + BATCH]]
+            )
+
+
+def timeline_export(session: Session, account: str, path: Path, force: bool = False) -> tuple[int, int, int] | None:
+    """The phone's Timeline export: (positions, visits, trips), None when unchanged."""
+    st = path.stat()
+    account_of(session, account)
+    if not force and unchanged(session, account, "google-timeline", "all", st.st_size, st.st_mtime_ns):
+        return None
+    fixes, visits, trips = parse.timeline_export(path)
+    n = replace_points(session, account, "google-timeline", "all", fixes, st.st_size, st.st_mtime_ns)
+    _stays(session, account, "google-timeline", visits, trips)
     return n, len(visits), len(trips)

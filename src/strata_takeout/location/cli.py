@@ -2,7 +2,7 @@
 owner was.
 
   sync ACCOUNT [--garmin DIR] [--strava DIR] [--google-photos DIR] [--google-activity DIR]
-               [--google-location DIR]...
+               [--google-location DIR]... [--timeline FILE]
                [--iphone-backup DIR --password-file FILE]
         Load what is new or changed from each one given, then rebuild duplicates and the merged timeline
   doctor                                      environment check (strata-python)
@@ -57,7 +57,9 @@ def _sync(a) -> int:
 
     from . import ingest, merge, parse
 
-    if not any((a.garmin, a.strava, a.google_photos, a.google_activity, a.iphone_backup, a.google_location)):
+    if not any(
+        (a.garmin, a.strava, a.google_photos, a.google_activity, a.iphone_backup, a.google_location, a.timeline)
+    ):
         print("nothing to load: give at least one source", file=sys.stderr)
         return 2
     lock = open(
@@ -97,12 +99,20 @@ def _sync(a) -> int:
                     "google-records: "
                     + ("unchanged" if got is None else "{} positions, {} visits, {} trips".format(*got))
                 )
+            if a.timeline:
+                got = ingest.timeline_export(s, a.account, Path(a.timeline), a.force)
+                s.commit()
+                print(
+                    "google-timeline: "
+                    + ("unchanged" if got is None else "{} positions, {} visits, {} trips".format(*got))
+                )
             if a.iphone_backup:
                 n = _iphone(s, a.account, Path(a.iphone_backup), a.password_file, a.force)
                 s.commit()
                 print(f"iphone-photos: {'unchanged' if n is None else f'{n} positions'}")
             copies = merge.duplicates(s, a.account)
             used = merge.timeline(s, a.account)
+            merge.stays(s, a.account)
             s.commit()
     print(f"{copies} duplicate recordings, {used} points in the timeline")
     return 0
@@ -118,6 +128,7 @@ def main(argv=None) -> int:
     s.add_argument("--google-photos", help="Google Takeout Google Photos folder")
     s.add_argument("--google-activity", help="Google Takeout My Activity folder")
     s.add_argument("--google-location", action="append", help="Takeout folder holding Location History; repeatable")
+    s.add_argument("--timeline", help="Timeline export from the Google Maps app on iOS")
     s.add_argument("--iphone-backup", help="encrypted iOS backup folder (camera roll positions)")
     s.add_argument("--password-file")
     s.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) // 2), help="processes parsing files")

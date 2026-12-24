@@ -10,6 +10,7 @@ Paths and the account come from the job, never a default.
 | `--google-photos DIR` | Takeout `Google Photos` sidecars | positions the camera wrote, or a phone upload's; never shared albums or partner sharing |
 | `--google-activity DIR` | Takeout `My Activity` | entries whose location is "From your device" (or Location History): a rough area, `accuracy_m` from the map zoom |
 | `--google-location DIR` (repeatable) | Takeout folders with `Location History` | `Records.json` / `Location History.json` of every copy united (best fix per 30 s, so what a later export lost survives), and visits and trips from Semantic Location History |
+| `--timeline FILE` | the Google Maps app's Timeline export (iOS layout) | route points, visits (also a position at their start and end) and trips |
 | `--iphone-backup DIR` | encrypted iOS backup (`--password-file`) | positions of photos the phone's own camera took |
 
 ## Tables
@@ -18,10 +19,14 @@ Paths and the account come from the job, never a default.
 ## Merge
 After loading, `duplicate_of` marks a recording that spends more than half its time inside another of the same sport
 family (kept: the better source, then the longer). `points.used` marks the merged timeline: in each 5 minute window only
-the best source present counts, in the order Garmin, Strava, iPhone photos, Google Photos, Location History, Google activity; a fix vaguer than 500 m never displaces a sharper one. Nothing is
+the best source present counts, in the order Garmin, Strava, iPhone photos, Google Photos, Location History, the Timeline export, Google activity; a fix vaguer than 500 m never displaces a sharper one. Nothing is
 deleted, so the rules can change and be re-run.
 
     SELECT at, lat, lon, source FROM location.points WHERE used ORDER BY at;
 
+## Visits and trips
+`used` picks the Timeline export's visits and trips, plus Location History's where the export has none at that time;
+the export names no places, so names come from Location History by place id.
+
 ## Not yet
-The Google Maps Timeline export from the phone (to be written against a real file).
+The Android layout of the Timeline export.

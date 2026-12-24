@@ -5,6 +5,7 @@
   tracks   one row per recording (an activity): sport, times, bounding box and every fix in `data` (see `codec`).
            `duplicate_of` names the recording of the same activity that is kept instead.
   visits   stays at places, and `trips` the journeys between them (Semantic Location History).
+           `used` picks one account of each stay or journey where two sources tell it.
   points   the queryable stream: tracks thinned to one fix per `parse.THIN_SECONDS`, plus positions that are not
            tracks (photos, activity log entries). `used` marks the points of the merged timeline (see `merge`):
            `SELECT ... FROM location.points WHERE used ORDER BY at` is "where was I".
@@ -93,9 +94,13 @@ class Visit(Base):
     """A stay at a place, as Google's Semantic Location History worked it out."""
 
     __tablename__ = "visits"
-    __table_args__ = (UniqueConstraint("account", "start_at"), Index("ix_location_visits_place", "account", "place_id"))
+    __table_args__ = (
+        UniqueConstraint("account", "source", "start_at"),
+        Index("ix_location_visits_place", "account", "place_id"),
+    )
     id: Mapped[int] = mapped_column(primary_key=True, init=False)
     account: Mapped[str] = mapped_column(ForeignKey("accounts.id"))
+    source: Mapped[str] = mapped_column(String(32))
     start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     end_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     lat: Mapped[float] = mapped_column(Float)
@@ -104,15 +109,17 @@ class Visit(Base):
     address: Mapped[str | None] = mapped_column(Text, default=None)
     place_id: Mapped[str | None] = mapped_column(String(200), default=None)
     kind: Mapped[str | None] = mapped_column(String(64), default=None)  # home, work, ... when Google said
+    used: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class Trip(Base):
     """A journey between places, with the way of travelling Google guessed."""
 
     __tablename__ = "trips"
-    __table_args__ = (UniqueConstraint("account", "start_at"),)
+    __table_args__ = (UniqueConstraint("account", "source", "start_at"),)
     id: Mapped[int] = mapped_column(primary_key=True, init=False)
     account: Mapped[str] = mapped_column(ForeignKey("accounts.id"))
+    source: Mapped[str] = mapped_column(String(32))
     start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     end_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     start_lat: Mapped[float] = mapped_column(Float)
@@ -121,3 +128,4 @@ class Trip(Base):
     end_lon: Mapped[float] = mapped_column(Float)
     mode: Mapped[str | None] = mapped_column(String(64), default=None)
     distance_m: Mapped[float | None] = mapped_column(Float, default=None)
+    used: Mapped[bool] = mapped_column(Boolean, default=False)

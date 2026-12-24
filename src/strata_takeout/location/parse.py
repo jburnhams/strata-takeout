@@ -367,3 +367,56 @@ def location_history_files(roots: list[Path]) -> tuple[list[Path], list[Path]]:
                 semantic.append(p)
     by_age = lambda p: (p.stat().st_mtime_ns, str(p))
     return sorted(raw, key=by_age), sorted(semantic, key=by_age)
+
+
+# --- the Timeline export from the Google Maps app on iOS ------------------------------------------------------------
+
+_GEO = re.compile(r"geo:(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)")
+
+
+def _geo(text: object) -> tuple[float, float] | None:
+    m = _GEO.match(str(text or ""))
+    return (float(m[1]), float(m[2])) if m and valid(float(m[1]), float(m[2])) else None
+
+
+def timeline_export(path: Path) -> tuple[list[Fix], list[dict], list[dict]]:
+    """(positions, visits, trips) of `location-history.json` / `Timeline.json` as iOS writes it: a list of entries, each a
+    `visit`, an `activity` or a `timelinePath`. A visit also gives a position at its start and end, since no path is
+    recorded while staying put. Android writes a different layout, which is refused."""
+    entries = json.loads(path.read_bytes())
+    if not isinstance(entries, list):
+        raise ValueError("not an iOS Timeline export (a list of entries); Android's layout is not supported")
+    fixes: dict[str, Fix] = {}
+    visits: dict[datetime, dict] = {}
+    trips: dict[datetime, dict] = {}
+
+    def add(at: datetime, where: tuple[float, float]) -> None:
+        key = str(int(at.timestamp()))
+        fixes[key] = Fix(at, *where, ext_id=key)
+
+    for e in entries:
+        start, end = _time(e.get("startTime")), _time(e.get("endTime"))
+        if start is None or end is None:
+            continue
+        for p in e.get("timelinePath") or []:
+            where = _geo(p.get("point"))
+            minutes = _num(p.get("durationMinutesOffsetFromStartTime"))
+            if where and minutes is not None:
+                add(start + timedelta(minutes=minutes), where)
+        if "visit" in e:
+            top = e["visit"].get("topCandidate") or {}
+            where = _geo(top.get("placeLocation"))
+            if where:
+                kind = str(top.get("semanticType") or "").lower()
+                visits[start] = dict(start_at=start, end_at=end, lat=where[0], lon=where[1], name=None, address=None,
+                                     place_id=top.get("placeID"), kind=None if kind in ("", "unknown") else kind)  # fmt: skip
+                add(start, where)
+                add(end, where)
+        if "activity" in e:
+            act = e["activity"]
+            a, b = _geo(act.get("start")), _geo(act.get("end"))
+            if a and b:
+                mode = str((act.get("topCandidate") or {}).get("type") or "")
+                trips[start] = dict(start_at=start, end_at=end, start_lat=a[0], start_lon=a[1], end_lat=b[0], end_lon=b[1],
+                                    mode=mode or None, distance_m=_num(act.get("distanceMeters")))  # fmt: skip
+    return list(fixes.values()), list(visits.values()), list(trips.values())

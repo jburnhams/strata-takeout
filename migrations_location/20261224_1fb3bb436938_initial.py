@@ -1,8 +1,8 @@
 """initial
 
-Revision ID: 2f06396d123b
+Revision ID: 1fb3bb436938
 Revises:
-Create Date: 2026-12-24 03:41:28.772538
+Create Date: 2026-12-24 03:43:42.645984
 
 """
 
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "2f06396d123b"
+revision: str = "1fb3bb436938"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -85,6 +85,7 @@ def upgrade() -> None:
         "trips",
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("account", sa.String(length=32), nullable=False),
+        sa.Column("source", sa.String(length=32), nullable=False),
         sa.Column("start_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("end_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("start_lat", sa.Float(), nullable=False),
@@ -93,14 +94,16 @@ def upgrade() -> None:
         sa.Column("end_lon", sa.Float(), nullable=False),
         sa.Column("mode", sa.String(length=64), nullable=True),
         sa.Column("distance_m", sa.Float(), nullable=True),
+        sa.Column("used", sa.Boolean(), nullable=False),
         sa.ForeignKeyConstraint(["account"], ["accounts.id"], name=op.f("fk_trips_account_accounts")),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_trips")),
-        sa.UniqueConstraint("account", "start_at", name=op.f("uq_trips_account_start_at")),
+        sa.UniqueConstraint("account", "source", "start_at", name=op.f("uq_trips_account_source_start_at")),
     )
     op.create_table(
         "visits",
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("account", sa.String(length=32), nullable=False),
+        sa.Column("source", sa.String(length=32), nullable=False),
         sa.Column("start_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("end_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("lat", sa.Float(), nullable=False),
@@ -109,9 +112,10 @@ def upgrade() -> None:
         sa.Column("address", sa.Text(), nullable=True),
         sa.Column("place_id", sa.String(length=200), nullable=True),
         sa.Column("kind", sa.String(length=64), nullable=True),
+        sa.Column("used", sa.Boolean(), nullable=False),
         sa.ForeignKeyConstraint(["account"], ["accounts.id"], name=op.f("fk_visits_account_accounts")),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_visits")),
-        sa.UniqueConstraint("account", "start_at", name=op.f("uq_visits_account_start_at")),
+        sa.UniqueConstraint("account", "source", "start_at", name=op.f("uq_visits_account_source_start_at")),
     )
     with op.batch_alter_table("visits", schema=None) as batch_op:
         batch_op.create_index("ix_location_visits_place", ["account", "place_id"], unique=False)

@@ -1,0 +1,120 @@
+"""Load one input of the `location` schema idempotently. The caller commits."""
+
+from collections.abc import Callable, Iterable
+from datetime import UTC, datetime
+from pathlib import Path
+
+from sqlalchemy import delete, insert
+from sqlalchemy.orm import Session
+
+from . import codec, parse
+from .models import Account, Point, Source, Track
+
+BATCH = 5000
+
+
+def account_of(session: Session, account: str) -> None:
+    if session.get(Account, account) is None:
+        session.add(Account(id=account))
+        session.flush()
+
+
+def unchanged(session: Session, account: str, source: str, key: str, size: int, mtime: int) -> bool:
+    old = session.get(Source, (account, source, key))
+    return old is not None and (old.size, old.mtime_ns) == (size, mtime)
+
+
+def _record(session: Session, account: str, source: str, key: str, size: int, mtime: int, rows: int) -> None:
+    old = session.get(Source, (account, source, key))
+    if old is not None:
+        session.delete(old)
+        session.flush()
+    session.add(Source(account=account, source=source, key=key, size=size, mtime_ns=mtime, rows=rows,
+                       loaded_at=datetime.now(UTC)))  # fmt: skip
+
+
+def _points(account: str, source: str, ext_id: str, fixes: Iterable[parse.Fix]) -> list[dict]:
+    return [
+        dict(
+            account=account,
+            source=source,
+            ext_id=ext_id or f.ext_id,
+            at=f.at,
+            lat=f.lat,
+            lon=f.lon,
+            ele=f.ele,
+            accuracy_m=f.accuracy_m,
+            used=False,
+        )
+        for f in fixes
+    ]
+
+
+def _insert(session: Session, rows: list[dict]) -> None:
+    for i in range(0, len(rows), BATCH):
+        session.execute(insert(Point), rows[i : i + BATCH])
+
+
+def activities(
+    session: Session, account: str, source: str, root: Path, progress: Callable[[str], None] = lambda _: None
+) -> tuple[int, int, list[str]]:
+    """Every activity file under `root`, one source row each: (files loaded, unchanged, unreadable names)."""
+    account_of(session, account)
+    sports = parse.strava_sports(root) if source == "strava" else {}
+    loaded = same = 0
+    bad: list[str] = []
+    for path in parse.activity_files(root):
+        key = path.relative_to(root).as_posix()
+        st = path.stat()
+        if unchanged(session, account, source, key, st.st_size, st.st_mtime_ns):
+            same += 1
+            continue
+        try:
+            recordings = parse.activity_file(path)
+        except Exception as e:  # one broken file must not stop thousands; it is retried next run
+            progress(f"{key}: {type(e).__name__}")
+            bad.append(key)
+            continue
+        ext = path.name.split(".")[0]
+        for old in (Track, Point):
+            session.execute(
+                delete(old).where(old.account == account, old.source == source, old.ext_id.in_([key, f"{key}#1"]))
+            )
+        rows = 0
+        for n, rec in enumerate(recordings[:2]):  # a Garmin zip holds one file; a second is a split recording
+            fixes = sorted(rec.fixes, key=lambda f: f.at)
+            ext_id = key if n == 0 else f"{key}#{n}"
+            session.add(Track(account=account, source=source, ext_id=ext_id, start_at=fixes[0].at, end_at=fixes[-1].at,
+                              fixes=len(fixes), min_lat=min(f.lat for f in fixes), max_lat=max(f.lat for f in fixes),
+                              min_lon=min(f.lon for f in fixes), max_lon=max(f.lon for f in fixes),
+                              data=codec.pack(fixes), sport=sports.get(path.name) or rec.sport))  # fmt: skip
+            _insert(session, _points(account, source, ext_id, parse.thin(fixes)))
+            rows += len(fixes)
+        _record(session, account, source, key, st.st_size, st.st_mtime_ns, rows)
+        loaded += 1
+        if loaded % 500 == 0:
+            progress(f"{source}: {loaded} files ({ext})")
+    session.flush()
+    return loaded, same, bad
+
+
+def replace_points(session: Session, account: str, source: str, key: str, fixes: Iterable[parse.Fix], size: int = 0,
+                   mtime: int = 0) -> int:  # fmt: skip
+    """Make `source`'s points exactly `fixes` (one per ext_id)."""
+    account_of(session, account)
+    unique = {f.ext_id: f for f in fixes}
+    session.execute(delete(Point).where(Point.account == account, Point.source == source))
+    _insert(session, _points(account, source, "", unique.values()))
+    _record(session, account, source, key, size, mtime, len(unique))
+    return len(unique)
+
+
+def file_points(session: Session, account: str, source: str, files: list[Path],
+                reader: Callable[[Path], Iterable[parse.Fix]], force: bool = False) -> int | None:  # fmt: skip
+    """Points from a fixed list of files, skipped (None) when their total size and newest mtime are as last loaded."""
+    stats = [p.stat() for p in files]
+    size, mtime = sum(s.st_size for s in stats), max((s.st_mtime_ns for s in stats), default=0)
+    account_of(session, account)
+    if not force and unchanged(session, account, source, "all", size, mtime):
+        return None
+    return replace_points(session, account, source, "all", (f for p in files for f in reader(p)), size, mtime)

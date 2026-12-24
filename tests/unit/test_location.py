@@ -1,0 +1,151 @@
+"""Positions and tracks (schema `location`): invented exports through the readers, the loader and the merge."""
+
+import gzip
+import json
+import sqlite3
+import zipfile
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+from strata_python.db.testing import test_migrations, test_schema_matches_models  # noqa: F401
+
+from strata_takeout.location import cli, codec, ingest, merge, parse
+from strata_takeout.location.models import Point, Track
+
+pytestmark = pytest.mark.db_app("location")
+T0 = datetime(2020, 3, 1, 9, 0, tzinfo=UTC)
+
+
+def gpx(path, start, count=10, step=10, sport="running"):
+    pts = "".join(
+        f'<trkpt lat="{51 + i / 1000}" lon="-1.0"><ele>10.5</ele>'
+        f"<time>{(start + timedelta(seconds=i * step)).isoformat()}</time></trkpt>"
+        for i in range(count)
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        f'<gpx xmlns="http://www.topografix.com/GPX/1/1"><trk><type>{sport}</type><trkseg>{pts}</trkseg></trk></gpx>'
+    )
+    return path
+
+
+def test_gpx_tcx_gzip_and_zip(tmp_path):
+    g = gpx(tmp_path / "a.gpx", T0)
+    (rec,) = parse.activity_file(g)
+    assert (len(rec.fixes), rec.sport, rec.fixes[0].ele) == (10, "running", 10.5)
+    tcx = (
+        '  <TrainingCenterDatabase><Activities><Activity Sport="Biking"><Lap><Track><Trackpoint>'
+        "<Time>2020-03-01T09:00:00Z</Time><Position><LatitudeDegrees>51.5</LatitudeDegrees>"
+        "<LongitudeDegrees>-1.5</LongitudeDegrees></Position></Trackpoint><Trackpoint>"
+        "<Time>2020-03-01T09:00:05Z</Time></Trackpoint></Track></Lap></Activity></Activities></TrainingCenterDatabase>"
+    )
+    packed = tmp_path / "b.tcx.gz"
+    packed.write_bytes(gzip.compress(tcx.encode()))
+    (rec,) = parse.activity_file(packed)
+    assert [(f.lat, f.lon) for f in rec.fixes] == [(51.5, -1.5)]
+    assert rec.sport == "Biking"
+    zipped = tmp_path / "c.zip"
+    with zipfile.ZipFile(zipped, "w") as z:
+        z.write(g, "c.gpx")
+    assert len(parse.activity_file(zipped)[0].fixes) == 10
+
+
+def test_codec_and_thin():
+    fixes = [parse.Fix(T0 + timedelta(seconds=i), 51.1234567, -1.0, None if i else 3.2) for i in range(95)]
+    back = codec.unpack(codec.pack(fixes), T0)
+    assert back[0] == (T0, 51.1234567, -1.0, 3.2)
+    assert back[-1] == (T0 + timedelta(seconds=94), 51.1234567, -1.0, None)
+    assert [int((f.at - T0).total_seconds()) for f in parse.thin(fixes)] == [0, 30, 60, 90, 94]
+
+
+def sidecar(path, geo=None, exif=None, origin=None):
+    d = {"title": path.stem, "photoTakenTime": {"timestamp": str(int(T0.timestamp()))}, "url": f"https://x/{path.stem}"}
+    if geo:
+        d["geoData"] = {"latitude": geo[0], "longitude": geo[1]}
+    if exif:
+        d["geoDataExif"] = {"latitude": exif[0], "longitude": exif[1]}
+    if origin:
+        d["googlePhotosOrigin"] = origin
+    path.write_text(json.dumps(d))
+    return path
+
+
+def test_photo_sidecar_keeps_only_own_positions(tmp_path):
+    phone = {"mobileUpload": {"deviceType": "ANDROID_PHONE"}}
+    assert parse.photo_sidecar(sidecar(tmp_path / "a.json", geo=(51, -1), origin=phone)).ext_id == "a"
+    assert parse.photo_sidecar(sidecar(tmp_path / "b.json", exif=(52, -2))).lat == 52
+    assert parse.photo_sidecar(sidecar(tmp_path / "c.json", geo=(51, -1))) is None  # placed by hand or guessed
+    assert parse.photo_sidecar(sidecar(tmp_path / "d.json", exif=(52, -2), origin={"fromPartnerSharing": {}})) is None
+    assert parse.photo_sidecar(sidecar(tmp_path / "e.json", geo=(0, 0), origin=phone)) is None
+
+
+def test_google_activity_takes_device_positions_only(tmp_path):
+    def cell(when, where, source):
+        return (
+            f'<div class="outer-cell"><div>Searched for <a href="https://maps.example/@10.0,10.0,17z">x</a><br>{when}<br></div>'
+            f'<div><b>Locations:</b><br>At <a href="https://maps.example/?center={where}&amp;zoom=12">this area</a>'
+            f" - From your {source}<br><b>Why</b></div></div>"
+        )
+
+    page = tmp_path / "Maps" / "My Activity.html"
+    page.parent.mkdir()
+    page.write_text(
+        cell("8 Jun 2017, 20:54:22 BST", "51.500000,-1.200000", "device")
+        + cell("9 Jun 2017, 10:00:00 GMT", "52.000000,-1.000000", "places (Home)")
+    )
+    (fix,) = parse.google_activity(page)
+    assert (fix.lat, fix.lon, fix.at) == (51.5, -1.2, datetime(2017, 6, 8, 19, 54, 22, tzinfo=UTC))
+    assert fix.accuracy_m == 4883
+
+
+def test_iphone_photos_own_camera_only(tmp_path):
+    db = tmp_path / "Photos.sqlite"
+    con = sqlite3.connect(db)
+    con.executescript(
+        "CREATE TABLE ZASSET (Z_PK INTEGER, ZUUID TEXT, ZDATECREATED REAL, ZLATITUDE REAL, ZLONGITUDE REAL);"
+        "CREATE TABLE ZADDITIONALASSETATTRIBUTES (ZASSET INTEGER, ZIMPORTEDBY INTEGER);"
+        "INSERT INTO ZASSET VALUES (1,'mine',0,51.0,-1.0),(2,'none',0,-180,-180),(3,'received',0,40.0,2.0);"
+        "INSERT INTO ZADDITIONALASSETATTRIBUTES VALUES (1,1),(2,1),(3,9);"
+    )
+    con.commit()
+    con.close()
+    (fix,) = parse.iphone_photos(db)
+    assert (fix.ext_id, fix.at) == ("mine", datetime(2001, 1, 1, tzinfo=UTC))
+
+
+def test_load_merge_and_reload(db_env, db_engine, tmp_path):
+    garmin, strava = tmp_path / "garmin", tmp_path / "strava" / "activities"
+    gpx(garmin / "2020" / "1.gpx", T0, count=60, step=10)
+    gpx(strava / "9.gpx", T0 + timedelta(seconds=5), count=50, step=10, sport="Run")
+    gpx(strava / "10.gpx", T0 + timedelta(days=1), sport="Ride")
+    (strava / "broken.gpx").write_text("<gpx")
+    with Session(db_engine) as s:
+        assert ingest.activities(s, "me", "garmin", garmin)[:2] == (1, 0)
+        assert ingest.activities(s, "me", "strava", strava)[2] == ["broken.gpx"]
+        ingest.replace_points(s, "me", "google-activity", "all", [parse.Fix(T0, 10, 10, ext_id="same-time"),
+                              parse.Fix(T0 + timedelta(days=2), 11, 11, ext_id="alone")])  # fmt: skip
+        assert merge.duplicates(s, "me") == 1
+        used = merge.timeline(s, "me")
+        s.commit()
+        got = set(s.execute(select(Point.source, Point.ext_id).where(Point.used)))
+        assert got == {("garmin", "2020/1.gpx"), ("strava", "10.gpx"), ("google-activity", "alone")}
+        assert used == s.scalar(select(func.count()).select_from(Point).where(Point.used))
+        assert ingest.activities(s, "me", "garmin", garmin)[:2] == (0, 1)
+        gpx(garmin / "2020" / "1.gpx", T0, count=3)
+        assert ingest.activities(s, "me", "garmin", garmin)[:2] == (1, 0)
+        assert s.scalar(select(func.sum(Track.fixes)).where(Track.source == "garmin")) == 3
+
+
+def test_file_points_skips_unchanged(db_env, db_engine, tmp_path):
+    f = sidecar(tmp_path / "a.json", exif=(51, -1))
+    read = lambda p: [parse.photo_sidecar(p)]
+    with Session(db_engine) as s:
+        assert ingest.file_points(s, "me", "google-photos", [f], read) == 1
+        assert ingest.file_points(s, "me", "google-photos", [f], read) is None
+        assert ingest.file_points(s, "me", "google-photos", [f], read, force=True) == 1
+
+
+def test_cli_needs_a_source(capsys):
+    assert cli.main(["sync", "me"]) == 2

@@ -26,6 +26,7 @@ xai = ["strata-python[db]"]          # strata-takeout-xai: an xAI (Grok) data ex
 openai = ["strata-python[db]"]       # strata-takeout-openai: a ChatGPT / OpenAI data export (chats, Codex tasks) into the shared database
 claude = ["strata-python[db]"]       # strata-takeout-claude: a claude.ai data export into the shared database
 sms = ["strata-python[db]"]          # strata-takeout-sms: phone SMS/MMS backups into the shared database
+location = ["strata-python[db]", "fitdecode", "iphone-backup-decrypt"]   # strata-takeout-location: tracks and positions from activity files, photos and activity logs
 pst = ["libpff-python>=20261030"]    # optional, for an Outlook .pst: recovers the headers of header-only messages (gmail/pst.py `stubs`)
 
 [project.scripts]
@@ -45,6 +46,7 @@ strata-takeout-claude = "strata_takeout.claude.cli:main"
 strata-takeout-xai = "strata_takeout.xai.cli:main"
 strata-takeout-openai = "strata_takeout.openai.cli:main"
 strata-takeout-posts = "strata_takeout.posts.cli:main"
+strata-takeout-location = "strata_takeout.location.cli:main"
 strata-takeout-reddit = "strata_takeout.reddit.cli:main"
 strata-takeout-iphone = "strata_takeout.iphone.cli:main"
 strata-takeout-unified = "strata_takeout.unified.cli:main"
@@ -66,6 +68,7 @@ dev = [
     "ty",
     "strata-python[db]", # its strata-check gate (scripts/check), and the schemas' tests (strata_python.db's pytest fixtures)
     "iphone-backup-decrypt",  # ios_backup (extra [ios]); its decrypt calls are faked in tests
+    "fitdecode",  # location: FIT activity files
     "strata-models-client",  # the embedding step (a fake service stands in for it in tests)
 ]
 
@@ -227,6 +230,10 @@ migrations = "migrations_iphone"
 [tool.strata-db.apps.pim]
 models = "strata_takeout.pim.models:Base"
 migrations = "migrations_pim"
+
+[tool.strata-db.apps.location]
+models = "strata_takeout.location.models:Base"
+migrations = "migrations_location"
 
 [tool.strata-db.apps.unified]
 models = "strata_takeout.unified.models:Base"

@@ -1,0 +1,13 @@
+[Unit]
+Description=Load location history into the shared database (schema location); unchanged inputs are skipped
+OnFailure=notify-failure@%n.service
+
+[Service]
+Type=oneshot
+# Personal values come from a drop-in, never this file: LOCATION_ACCOUNT, LOCATION_GARMIN, LOCATION_STRAVA, LOCATION_PHOTOS,
+# LOCATION_ACTIVITY, LOCATION_BACKUP, LOCATION_PASSWORD_FILE (a blank one is skipped). ${VAR} keeps a path with spaces as one argument.
+ExecStart=%h/.local/bin/strata-takeout-location sync ${LOCATION_ACCOUNT} --garmin ${LOCATION_GARMIN} --strava ${LOCATION_STRAVA} --google-photos ${LOCATION_PHOTOS} --google-activity ${LOCATION_ACTIVITY} --iphone-backup ${LOCATION_BACKUP} --password-file ${LOCATION_PASSWORD_FILE}
+# Real shared Postgres is opt-in; the database's name comes from the deployment's drop-in.
+Environment=STRATA_DB_LIVE=1
+TimeoutStartSec=6h
+Nice=10

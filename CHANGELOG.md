@@ -4,6 +4,9 @@ Newest first, grouped by day. One entry per change, in the same commit or PR as 
 
 ## 2026-12-24
 
+**PostGIS for the location schema**
+- Spatial indexes on points and visits; views `positions`, `stops` and `track_lines`. Needs the `postgis` extension.
+
 **Location history (`strata-takeout-location`)**
 - New schema `location`: tracks and positions from Garmin and Strava activity files, Google Photos sidecars, Google Location History, My Activity and an iOS backup's camera roll, with duplicate recordings marked and one merged timeline. See `docs/location.md`.
 

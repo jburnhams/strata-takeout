@@ -72,13 +72,17 @@ def sidecar(path, geo=None, exif=None, origin=None):
     return path
 
 
-def test_photo_sidecar_keeps_only_own_positions(tmp_path):
+def test_photo_sidecar_keeps_everything_and_says_what_is_doubtful(tmp_path):
     phone = {"mobileUpload": {"deviceType": "ANDROID_PHONE"}}
-    assert parse.photo_sidecar(sidecar(tmp_path / "a.json", geo=(51, -1), origin=phone)).ext_id == "a"
+    own = parse.photo_sidecar(sidecar(tmp_path / "a.json", geo=(51, -1), origin=phone))
+    assert (own.ext_id, own.doubt, own.details["device"]) == ("a", None, "ANDROID_PHONE")
     assert parse.photo_sidecar(sidecar(tmp_path / "b.json", exif=(52, -2))).lat == 52
-    assert parse.photo_sidecar(sidecar(tmp_path / "c.json", geo=(51, -1))) is None  # placed by hand or guessed
-    assert parse.photo_sidecar(sidecar(tmp_path / "d.json", exif=(52, -2), origin={"fromPartnerSharing": {}})) is None
+    assert parse.photo_sidecar(sidecar(tmp_path / "c.json", geo=(51, -1))).doubt == "placed-by-google"
+    partner = parse.photo_sidecar(sidecar(tmp_path / "d.json", exif=(52, -2), origin={"fromPartnerSharing": {}}))
+    assert partner.doubt == "partner-sharing"
     assert parse.photo_sidecar(sidecar(tmp_path / "e.json", geo=(0, 0), origin=phone)) is None
+    found = {str(tmp_path / "a"): {"make": "Acme", "model": "One"}}
+    assert parse.with_camera(own, found).details["model"] == "One"
 
 
 def test_google_activity_marks_what_is_not_the_device(tmp_path):

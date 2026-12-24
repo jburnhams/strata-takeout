@@ -5,7 +5,7 @@ Newest first, grouped by day. One entry per change, in the same commit or PR as 
 ## 2026-12-24
 
 **Location history (`strata-takeout-location`)**
-- New schema `location`: tracks and positions from Garmin and Strava activity files, Google Photos sidecars, My Activity and an iOS backup's camera roll, with duplicate recordings marked and one merged timeline. See `docs/location.md`.
+- New schema `location`: tracks and positions from Garmin and Strava activity files, Google Photos sidecars, Google Location History, My Activity and an iOS backup's camera roll, with duplicate recordings marked and one merged timeline. See `docs/location.md`.
 
 ## 2026-12-11 (salvage and delete-after-extract)
 

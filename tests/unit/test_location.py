@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from strata_python.db.testing import test_migrations, test_schema_matches_models  # noqa: F401
 
 from strata_takeout.location import cli, codec, ingest, merge, parse
-from strata_takeout.location.models import Point, Track
+from strata_takeout.location.models import Point, Track, Trip, Visit
 
 pytestmark = pytest.mark.db_app("location")
 T0 = datetime(2020, 3, 1, 9, 0, tzinfo=UTC)
@@ -159,6 +159,51 @@ def test_file_points_skips_unchanged(db_env, db_engine, tmp_path):
         assert ingest.file_points(s, "me", "google-photos", [f], read) == 1
         assert ingest.file_points(s, "me", "google-photos", [f], read) is None
         assert ingest.file_points(s, "me", "google-photos", [f], read, force=True) == 1
+
+
+def test_location_history_copies_are_united(db_env, db_engine, tmp_path):
+    def at(seconds, accuracy, lat=510000000, **extra):
+        return {"latitudeE7": lat, "longitudeE7": -10000000, "accuracy": accuracy,
+                "timestamp": (T0 + timedelta(seconds=seconds)).isoformat(), **extra}  # fmt: skip
+
+    old = tmp_path / "old" / "Location History"
+    new = tmp_path / "new" / "Location History"
+    for d in (old, new / "Semantic Location History" / "2020"):
+        d.mkdir(parents=True)
+    ms = {"latitudeE7": 520000000, "longitudeE7": -10000000, "timestampMs": str(int(T0.timestamp() - 3600) * 1000)}
+    (old / "Location History.json").write_text(json.dumps({"locations": [ms, at(0, 50)]}, indent=1))
+    (new / "Records.json").write_text(json.dumps({"locations": [at(1, 10, 511000000), at(600, 2000)]}, indent=1))
+    where = {"latitudeE7": 510000000, "longitudeE7": -10000000}
+    span = {"startTimestamp": "2020-03-01T09:00:00Z", "endTimestamp": "2020-03-01T10:00:00Z"}
+    (new / "Semantic Location History" / "2020" / "2020_MARCH.json").write_text(
+        json.dumps(
+            {
+                "timelineObjects": [
+                    {"placeVisit": {"location": {**where, "name": "Hall", "semanticType": "TYPE_HOME"}, "duration": span}},
+                    {"activitySegment": {"startLocation": where, "endLocation": where, "duration": span,
+                                         "activityType": "WALKING", "distance": 100}},
+                ]
+            }
+        )
+    )  # fmt: skip
+    roots = [tmp_path / "old", tmp_path / "new"]
+    small = list(parse._objects(new / "Records.json", chunk=40))
+    assert len(small) == 2
+    with Session(db_engine) as s:
+        assert ingest.location_history(s, "me", roots) == (3, 1, 1)
+        assert ingest.location_history(s, "me", roots) is None
+        got = s.execute(select(Point.lat, Point.accuracy_m).order_by(Point.at)).all()
+        assert [tuple(r) for r in got] == [(52.0, None), (51.1, 10), (51.0, 2000)]
+        assert s.scalar(select(Visit.kind)) == "home"
+        assert s.scalar(select(Trip.mode)) == "WALKING"
+        ingest.replace_points(
+            s,
+            "me",
+            "google-activity",
+            "all",
+            [parse.Fix(T0 + timedelta(seconds=600), 1, 1, accuracy_m=100.0, ext_id="a")],
+        )
+        assert merge.timeline(s, "me") == 3  # the vague fix loses its window to the sharp one
 
 
 def test_cli_needs_a_source(capsys):

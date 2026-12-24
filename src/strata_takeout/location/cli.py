@@ -2,6 +2,7 @@
 owner was.
 
   sync ACCOUNT [--garmin DIR] [--strava DIR] [--google-photos DIR] [--google-activity DIR]
+               [--google-location DIR]...
                [--iphone-backup DIR --password-file FILE]
         Load what is new or changed from each one given, then rebuild duplicates and the merged timeline
   doctor                                      environment check (strata-python)
@@ -56,7 +57,7 @@ def _sync(a) -> int:
 
     from . import ingest, merge, parse
 
-    if not any((a.garmin, a.strava, a.google_photos, a.google_activity, a.iphone_backup)):
+    if not any((a.garmin, a.strava, a.google_photos, a.google_activity, a.iphone_backup, a.google_location)):
         print("nothing to load: give at least one source", file=sys.stderr)
         return 2
     lock = open(
@@ -88,6 +89,14 @@ def _sync(a) -> int:
                 n = ingest.file_points(s, a.account, "google-activity", files, parse.google_activity, a.force)
                 s.commit()
                 print(f"google-activity: {'unchanged' if n is None else f'{n} positions'}")
+            roots = [Path(p) for p in a.google_location or [] if p]
+            if roots:
+                got = ingest.location_history(s, a.account, roots, a.force)
+                s.commit()
+                print(
+                    "google-records: "
+                    + ("unchanged" if got is None else "{} positions, {} visits, {} trips".format(*got))
+                )
             if a.iphone_backup:
                 n = _iphone(s, a.account, Path(a.iphone_backup), a.password_file, a.force)
                 s.commit()
@@ -108,6 +117,7 @@ def main(argv=None) -> int:
     s.add_argument("--strava", help="Strava export activities folder")
     s.add_argument("--google-photos", help="Google Takeout Google Photos folder")
     s.add_argument("--google-activity", help="Google Takeout My Activity folder")
+    s.add_argument("--google-location", action="append", help="Takeout folder holding Location History; repeatable")
     s.add_argument("--iphone-backup", help="encrypted iOS backup folder (camera roll positions)")
     s.add_argument("--password-file")
     s.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) // 2), help="processes parsing files")

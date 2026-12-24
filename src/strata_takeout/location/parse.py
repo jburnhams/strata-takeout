@@ -260,3 +260,110 @@ def google_activity(path: Path) -> Iterator[Fix]:
         metres = PLACE_METRES if m is None else float(round(20_000_000 / 2 ** int(m[3] or 12)))
         yield Fix(at, float(found[1]), float(found[2]), accuracy_m=metres,
                   ext_id=f"{path.parent.name}:{int(at.timestamp())}:{n}")  # fmt: skip
+
+
+# --- Google Location History (the server-side kind Takeout gave until Timeline moved to the phone) -------------------
+
+_ARRAY = re.compile(r'"locations"\s*:\s*\[')
+
+
+def _objects(path: Path, chunk: int = 1 << 20) -> Iterator[dict]:
+    """The objects of the `locations` array one at a time: these files run to hundreds of megabytes."""
+    decoder = json.JSONDecoder()
+    with path.open(encoding="utf-8") as f:
+        buf = f.read(chunk)
+        m = _ARRAY.search(buf)
+        if m is None:
+            return
+        pos = m.end()
+        while True:
+            while pos < len(buf) and buf[pos] in " \t\r\n,":
+                pos += 1
+            if pos < len(buf) and buf[pos] == "]":
+                return
+            try:
+                obj, pos = decoder.raw_decode(buf, pos)
+            except ValueError:
+                more = f.read(chunk)
+                if not more:
+                    raise
+                buf, pos = buf[pos:] + more, 0
+                continue
+            yield obj
+
+
+def _e7(d: dict, lat: str = "latitudeE7", lon: str = "longitudeE7") -> tuple[float, float] | None:
+    a, o = d.get(lat), d.get(lon)
+    if a is None or o is None:
+        return None
+    a, o = a / 1e7, o / 1e7
+    return (a, o) if valid(a, o) else None
+
+
+def _stamp(d: dict, key: str, ms: str) -> datetime | None:
+    if d.get(ms):
+        return datetime.fromtimestamp(int(d[ms]) / 1000, UTC)
+    return _time(d.get(key))
+
+
+def google_records(files: list[Path], seconds: int = THIN_SECONDS) -> Iterator[Fix]:
+    """One position per `seconds` window from all the copies of Records.json (or the older Location History.json)
+    together, the most accurate one: an older export can hold what was later deleted."""
+    best: dict[int, tuple] = {}
+    for path in files:
+        for d in _objects(path):
+            at, where = _stamp(d, "timestamp", "timestampMs"), _e7(d)
+            if at is None or where is None:
+                continue
+            slot = int(at.timestamp()) // seconds
+            accuracy = d.get("accuracy")
+            rank = math.inf if accuracy is None else accuracy
+            if slot not in best or rank < best[slot][0]:
+                best[slot] = (rank, at, *where, d.get("altitude"), accuracy)
+    for slot, (_, at, lat, lon, ele, accuracy) in best.items():
+        yield Fix(at, lat, lon, ele, accuracy, ext_id=str(slot))
+
+
+def semantic_history(files: list[Path]) -> tuple[list[dict], list[dict]]:
+    """(visits, trips) from monthly Semantic Location History files; for one start time the later file wins."""
+    visits: dict[datetime, dict] = {}
+    trips: dict[datetime, dict] = {}
+    for path in files:
+        for item in json.loads(path.read_bytes()).get("timelineObjects", []):
+            thing = item.get("placeVisit") or item.get("activitySegment")
+            if not thing:
+                continue
+            duration = thing.get("duration") or {}
+            start = _stamp(duration, "startTimestamp", "startTimestampMs")
+            end = _stamp(duration, "endTimestamp", "endTimestampMs")
+            if start is None or end is None:
+                continue
+            if "placeVisit" in item:
+                place = thing.get("location") or {}
+                where = _e7(place) or _e7(thing, "centerLatE7", "centerLngE7")
+                if where is None:
+                    continue
+                kind = str(place.get("semanticType") or "").removeprefix("TYPE_").lower() or None
+                visits[start] = dict(start_at=start, end_at=end, lat=where[0], lon=where[1], name=place.get("name"),
+                                     address=place.get("address"), place_id=place.get("placeId"), kind=kind)  # fmt: skip
+            else:
+                a, b = _e7(thing.get("startLocation") or {}), _e7(thing.get("endLocation") or {})
+                if a is None or b is None:
+                    continue
+                metres = thing.get("distance", (thing.get("waypointPath") or {}).get("distanceMeters"))
+                trips[start] = dict(start_at=start, end_at=end, start_lat=a[0], start_lon=a[1], end_lat=b[0],
+                                    end_lon=b[1], mode=thing.get("activityType"), distance_m=metres)  # fmt: skip
+    return list(visits.values()), list(trips.values())
+
+
+def location_history_files(roots: list[Path]) -> tuple[list[Path], list[Path]]:
+    """(raw position files, semantic files) under Takeout folders, oldest first so that newer ones win."""
+    raw, semantic = [], []
+    for root in roots:
+        for p in root.rglob("*.json"):
+            if p.name.endswith("Records.json") or p.name.endswith("Location History.json"):
+                raw.append(p)
+            elif "Semantic Location History" in p.parts:
+                semantic.append(p)
+    by_age = lambda p: (p.stat().st_mtime_ns, str(p))
+    return sorted(raw, key=by_age), sorted(semantic, key=by_age)

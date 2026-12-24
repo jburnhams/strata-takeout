@@ -9,15 +9,16 @@ Paths and the account come from the job, never a default.
 | `--strava DIR` | the export's `activities` folder (fit, gpx, tcx, gzipped) | the same |
 | `--google-photos DIR` | Takeout `Google Photos` sidecars | positions the camera wrote, or a phone upload's; never shared albums or partner sharing |
 | `--google-activity DIR` | Takeout `My Activity` | entries whose location is "From your device" (or Location History): a rough area, `accuracy_m` from the map zoom |
+| `--google-location DIR` (repeatable) | Takeout folders with `Location History` | `Records.json` / `Location History.json` of every copy united (best fix per 30 s, so what a later export lost survives), and visits and trips from Semantic Location History |
 | `--iphone-backup DIR` | encrypted iOS backup (`--password-file`) | positions of photos the phone's own camera took |
 
 ## Tables
-`tracks` holds each recording whole (`location.codec`), `points` the queryable stream (tracks thinned to one fix per 30 s).
+`tracks` holds each recording whole (`location.codec`), `visits` and `trips` come from Semantic Location History, `points` is the queryable stream (tracks thinned to one fix per 30 s).
 
 ## Merge
 After loading, `duplicate_of` marks a recording that spends more than half its time inside another of the same sport
 family (kept: the better source, then the longer). `points.used` marks the merged timeline: in each 5 minute window only
-the best source present counts, in the order Garmin, Strava, iPhone photos, Google Photos, Google activity. Nothing is
+the best source present counts, in the order Garmin, Strava, iPhone photos, Google Photos, Location History, Google activity; a fix vaguer than 500 m never displaces a sharper one. Nothing is
 deleted, so the rules can change and be re-run.
 
     SELECT at, lat, lon, source FROM location.points WHERE used ORDER BY at;

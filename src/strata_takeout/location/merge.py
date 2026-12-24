@@ -8,7 +8,10 @@ from sqlalchemy.orm import Session
 from .models import Point, Track
 
 # Best first. A window of time takes its points from the best source that has any in it.
-PRIORITY = ("garmin", "strava", "iphone-photos", "google-photos", "google-activity")
+PRIORITY = ("garmin", "strava", "iphone-photos", "google-photos", "google-records", "google-activity")
+# A position this vague (a cell tower, a town-sized area) never displaces another source.
+VAGUE_METRES = 500
+VAGUE = len(PRIORITY) + 1
 WINDOW_SECONDS = 300
 _FAMILIES = {"run": ("run",), "ride": ("ride", "cycl", "bik"), "swim": ("swim",), "walk": ("walk", "hik")}
 
@@ -66,7 +69,9 @@ def timeline(session: Session, account: str) -> int:
             select(Track.source, Track.ext_id).where(Track.account == account, Track.duplicate_of.is_not(None))
         )
     }
-    rows = session.execute(select(Point.id, Point.source, Point.ext_id, Point.at).where(Point.account == account)).all()
+    rows = session.execute(
+        select(Point.id, Point.source, Point.ext_id, Point.at, Point.accuracy_m).where(Point.account == account)
+    ).all()
     best: dict[int, int] = {}
     live = []
     for r in rows:
@@ -74,6 +79,8 @@ def timeline(session: Session, account: str) -> int:
             continue
         window = int(_utc(r.at).timestamp()) // WINDOW_SECONDS
         rank = PRIORITY.index(r.source) if r.source in PRIORITY else len(PRIORITY)
+        if r.accuracy_m is not None and r.accuracy_m > VAGUE_METRES:
+            rank += VAGUE
         best[window] = min(rank, best.get(window, rank))
         live.append((r.id, window, rank))
     used = [i for i, window, rank in live if best[window] == rank]

@@ -9,7 +9,7 @@ from sqlalchemy import delete, insert
 from sqlalchemy.orm import Session
 
 from . import codec, parse
-from .models import Account, Point, Source, Track
+from .models import Account, Point, Source, Track, Trip, Visit
 
 BATCH = 5000
 
@@ -143,3 +143,22 @@ def file_points(session: Session, account: str, source: str, files: list[Path],
     if not force and unchanged(session, account, source, "all", size, mtime):
         return None
     return replace_points(session, account, source, "all", (f for p in files for f in reader(p)), size, mtime)
+
+
+def location_history(
+    session: Session, account: str, roots: list[Path], force: bool = False
+) -> tuple[int, int, int] | None:
+    """Google's Location History from every Takeout folder given: (positions, visits, trips), None when unchanged."""
+    raw, semantic = parse.location_history_files(roots)
+    stats = [p.stat() for p in (*raw, *semantic)]
+    size, mtime = sum(s.st_size for s in stats), max((s.st_mtime_ns for s in stats), default=0)
+    account_of(session, account)
+    if not force and unchanged(session, account, "google-records", "all", size, mtime):
+        return None
+    n = replace_points(session, account, "google-records", "all", parse.google_records(raw), size, mtime)
+    visits, trips = parse.semantic_history(semantic)
+    for model, rows in ((Visit, visits), (Trip, trips)):
+        session.execute(delete(model).where(model.account == account))
+        for i in range(0, len(rows), BATCH):
+            session.execute(insert(model), [dict(account=account, **r) for r in rows[i : i + BATCH]])
+    return n, len(visits), len(trips)

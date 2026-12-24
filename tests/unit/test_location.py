@@ -277,6 +277,23 @@ def test_doubtful_and_single_fix(db_env, db_engine, tmp_path):
         assert got == {"b"}
 
 
+def test_merge_marks_in_pieces_and_can_change_its_mind(db_env, db_engine, monkeypatch):
+    monkeypatch.setattr(merge, "PAGE", 2)
+    monkeypatch.setattr(merge, "BATCH", 2)
+
+    def used(s):
+        return set(s.execute(select(Point.ext_id).where(Point.used)).scalars())
+
+    with Session(db_engine) as s:
+        weak = [parse.Fix(T0 + timedelta(minutes=10 * n), 1, 1, ext_id=f"w{n}") for n in range(5)]
+        ingest.replace_points(s, "me", "google-activity", "all", weak)
+        assert merge.timeline(s, "me") == 5
+        better = [parse.Fix(T0 + timedelta(minutes=10 * n), 2, 2, ext_id=f"b{n}") for n in range(3)]
+        ingest.replace_points(s, "me", "google-records", "all", better)
+        assert merge.timeline(s, "me") == 5
+        assert used(s) == {"b0", "b1", "b2", "w3", "w4"}
+
+
 def test_missing_input_never_wipes(db_env, db_engine, tmp_path):
     with Session(db_engine) as s:
         ingest.replace_points(s, "me", "google-photos", "all", [parse.Fix(T0, 1, 1, ext_id="a")])

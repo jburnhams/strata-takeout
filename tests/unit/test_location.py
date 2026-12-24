@@ -81,7 +81,7 @@ def test_photo_sidecar_keeps_only_own_positions(tmp_path):
     assert parse.photo_sidecar(sidecar(tmp_path / "e.json", geo=(0, 0), origin=phone)) is None
 
 
-def test_google_activity_takes_device_positions_only(tmp_path):
+def test_google_activity_marks_what_is_not_the_device(tmp_path):
     def cell(when, where, source):
         return (
             f'<div class="outer-cell"><div>Searched for <a href="https://maps.example/@10.0,10.0,17z">x</a><br>{when}<br></div>'
@@ -95,7 +95,8 @@ def test_google_activity_takes_device_positions_only(tmp_path):
         cell("8 Jun 2017, 20:54:22 BST", "51.500000,-1.200000", "device")
         + cell("9 Jun 2017, 10:00:00 GMT", "52.000000,-1.000000", "places (Home)")
     )
-    (fix,) = parse.google_activity(page)
+    fix, home = parse.google_activity(page)
+    assert (fix.doubt, home.doubt, home.details["basis"]) == (None, "not-the-device", "From your places (Home)")
     at_place = cell("8 Jun 2017, 20:54:22 GMT", "0", "device").replace(
         "center=0&amp;zoom=12", "api=1&amp;query=53.1,-2.1"
     )
@@ -107,7 +108,7 @@ def test_google_activity_takes_device_positions_only(tmp_path):
     assert fix.accuracy_m == 4883
 
 
-def test_iphone_photos_own_camera_only(tmp_path):
+def test_iphone_photos_marks_other_cameras(tmp_path):
     db = tmp_path / "Photos.sqlite"
     con = sqlite3.connect(db)
     con.executescript(
@@ -118,7 +119,8 @@ def test_iphone_photos_own_camera_only(tmp_path):
     )
     con.commit()
     con.close()
-    (fix,) = parse.iphone_photos(db)
+    fix, other = parse.iphone_photos(db)
+    assert (fix.doubt, other.doubt) == (None, "not-this-camera")
     assert (fix.ext_id, fix.at) == ("mine", datetime(2001, 1, 1, tzinfo=UTC))
 
 
@@ -190,10 +192,10 @@ def test_location_history_copies_are_united(db_env, db_engine, tmp_path):
     small = list(parse._objects(new / "Records.json", chunk=40))
     assert len(small) == 2
     with Session(db_engine) as s:
-        assert ingest.location_history(s, "me", roots) == (3, 1, 1)
+        assert ingest.location_history(s, "me", roots) == (4, 1, 1)
         assert ingest.location_history(s, "me", roots) is None
         got = s.execute(select(Point.lat, Point.accuracy_m).order_by(Point.at)).all()
-        assert [tuple(r) for r in got] == [(52.0, None), (51.1, 10), (51.0, 2000)]
+        assert [tuple(r) for r in got] == [(52.0, None), (51.0, 50), (51.1, 10), (51.0, 2000)]
         assert s.scalar(select(Visit.kind)) == "home"
         assert s.scalar(select(Trip.mode)) == "WALKING"
         ingest.replace_points(
@@ -203,7 +205,7 @@ def test_location_history_copies_are_united(db_env, db_engine, tmp_path):
             "all",
             [parse.Fix(T0 + timedelta(seconds=600), 1, 1, accuracy_m=100.0, ext_id="a")],
         )
-        assert merge.timeline(s, "me") == 3  # the vague fix loses its window to the sharp one
+        assert merge.timeline(s, "me") == 4  # the vague fix loses its window to the sharp one
 
 
 def test_timeline_export_and_stays(db_env, db_engine, tmp_path):

@@ -45,6 +45,8 @@ def _points(account: str, source: str, ext_id: str, fixes: Iterable[parse.Fix]) 
             lon=f.lon,
             ele=f.ele,
             accuracy_m=f.accuracy_m,
+            doubt=f.doubt,
+            details=f.details,
             used=False,
         )
         for f in fixes

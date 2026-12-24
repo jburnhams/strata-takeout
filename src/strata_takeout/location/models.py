@@ -6,7 +6,9 @@
            `duplicate_of` names the recording of the same activity that is kept instead.
   visits   stays at places, and `trips` the journeys between them (Semantic Location History).
            `used` picks one account of each stay or journey where two sources tell it.
-  points   the queryable stream: tracks thinned to one fix per `parse.THIN_SECONDS`, plus positions that are not
+  points   every position any source has, with `details` (where it came from) and `doubt` (why it may not be the
+           owner's whereabouts: a shared album, a saved place, ...), so nothing is lost and filtering is a query.
+           the queryable stream: tracks thinned to one fix per `parse.THIN_SECONDS`, plus positions that are not
            tracks (photos, activity log entries). `used` marks the points of the merged timeline (see `merge`):
            `SELECT ... FROM location.points WHERE used ORDER BY at` is "where was I".
 
@@ -15,6 +17,7 @@ Times are timestamptz (UTC), positions WGS84 degrees. Portable types only (tests
 from datetime import datetime
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
     Boolean,
     DateTime,
@@ -28,6 +31,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, MappedAsDataclass, mapped_column
 from strata_python.db import NAMING_CONVENTION
 
@@ -88,6 +92,8 @@ class Point(Base):
     ele: Mapped[float | None] = mapped_column(Float, default=None)
     accuracy_m: Mapped[float | None] = mapped_column(Float, default=None)
     used: Mapped[bool] = mapped_column(Boolean, default=False)
+    doubt: Mapped[str | None] = mapped_column(String(32), default=None)
+    details: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"), default=None)
 
 
 class Visit(Base):

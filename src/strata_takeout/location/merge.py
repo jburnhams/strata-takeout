@@ -18,7 +18,7 @@ PRIORITY = (
     "google-timeline",
     "google-activity",
 )
-# A position this vague (a cell tower, a town-sized area) never displaces another source.
+# A position this vague (a cell tower, a town-sized area), or doubtful, never displaces a sound one.
 VAGUE_METRES = 500
 VAGUE = len(PRIORITY) + 1
 WINDOW_SECONDS = 300
@@ -79,7 +79,9 @@ def timeline(session: Session, account: str) -> int:
         )
     }
     rows = session.execute(
-        select(Point.id, Point.source, Point.ext_id, Point.at, Point.accuracy_m).where(Point.account == account)
+        select(Point.id, Point.source, Point.ext_id, Point.at, Point.accuracy_m, Point.doubt).where(
+            Point.account == account
+        )
     ).all()
     best: dict[int, int] = {}
     live = []
@@ -88,7 +90,7 @@ def timeline(session: Session, account: str) -> int:
             continue
         window = int(_utc(r.at).timestamp()) // WINDOW_SECONDS
         rank = PRIORITY.index(r.source) if r.source in PRIORITY else len(PRIORITY)
-        if r.accuracy_m is not None and r.accuracy_m > VAGUE_METRES:
+        if (r.accuracy_m is not None and r.accuracy_m > VAGUE_METRES) or r.doubt:
             rank += VAGUE
         best[window] = min(rank, best.get(window, rank))
         live.append((r.id, window, rank))

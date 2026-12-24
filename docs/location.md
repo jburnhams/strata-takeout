@@ -7,14 +7,19 @@ Paths and the account come from the job, never a default.
 |---|---|---|
 | `--garmin DIR` | Garmin activity files (zip with FIT) | every fix of every activity |
 | `--strava DIR` | the export's `activities` folder (fit, gpx, tcx, gzipped) | the same |
-| `--google-photos DIR` | Takeout `Google Photos` sidecars | positions the camera wrote, or a phone upload's; never shared albums or partner sharing |
-| `--google-activity DIR` | Takeout `My Activity` | entries whose location is "From your device" (or Location History): a rough area, `accuracy_m` from the map zoom |
-| `--google-location DIR` (repeatable) | Takeout folders with `Location History` | `Records.json` / `Location History.json` of every copy united (best fix per 30 s, so what a later export lost survives), and visits and trips from Semantic Location History |
+| `--google-photos DIR` | Takeout `Google Photos` sidecars | every positioned item; camera make and model added when `exiftool` is installed |
+| `--google-activity DIR` | Takeout `My Activity` | every entry with a "Locations" section: an area or a place, `accuracy_m` from the map zoom |
+| `--google-location DIR` (repeatable) | Takeout folders with `Location History` | `Records.json` / `Location History.json` of every copy united (every fix, so what a later export lost survives), and visits and trips from Semantic Location History |
 | `--timeline FILE` | the Google Maps app's Timeline export (iOS layout) | route points, visits (also a position at their start and end) and trips |
-| `--iphone-backup DIR` | encrypted iOS backup (`--password-file`) | positions of photos the phone's own camera took |
+| `--iphone-backup DIR` | encrypted iOS backup (`--password-file`) | every positioned item of the camera roll |
 
 ## Tables
 `tracks` holds each recording whole (`location.codec`), `visits` and `trips` come from Semantic Location History, `points` is the queryable stream (tracks thinned to one fix per 30 s).
+
+## Keep everything, filter later
+Each point has `details` (file, device, camera, sensor, ...) and, when it may not be where the owner was, `doubt`:
+`shared-album`, `partner-sharing`, `placed-by-google`, `not-this-camera`, `not-the-device`. A doubtful point is never
+dropped, but it gives way to a sound one in the merged timeline.
 
 ## Merge
 After loading, `duplicate_of` marks a recording that spends more than half its time inside another of the same sport

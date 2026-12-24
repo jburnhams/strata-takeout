@@ -1,8 +1,8 @@
 """initial
 
-Revision ID: 1fb3bb436938
+Revision ID: b019e0cbc2d4
 Revises:
-Create Date: 2026-12-24 03:43:42.645984
+Create Date: 2026-12-24 03:47:50.308226
 
 """
 
@@ -10,9 +10,10 @@ from collections.abc import Sequence
 
 import sqlalchemy as sa
 from alembic import op
+from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
-revision: str = "1fb3bb436938"
+revision: str = "b019e0cbc2d4"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -39,6 +40,10 @@ def upgrade() -> None:
         sa.Column("ele", sa.Float(), nullable=True),
         sa.Column("accuracy_m", sa.Float(), nullable=True),
         sa.Column("used", sa.Boolean(), nullable=False),
+        sa.Column("doubt", sa.String(length=32), nullable=True),
+        sa.Column(
+            "details", sa.JSON().with_variant(postgresql.JSONB(astext_type=sa.Text()), "postgresql"), nullable=True
+        ),
         sa.ForeignKeyConstraint(["account"], ["accounts.id"], name=op.f("fk_points_account_accounts")),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_points")),
     )

@@ -79,9 +79,16 @@ def _sync(a) -> int:
             if a.google_photos:
                 files = sorted(Path(a.google_photos).rglob("*.json"))
 
+                found: dict[str, dict] | None = None
+
                 def one(p):
+                    nonlocal found
                     fix = parse.photo_sidecar(p)
-                    return [fix] if fix else []
+                    if fix is None:
+                        return []
+                    if found is None:  # only when something is actually being loaded: it reads every file
+                        found = parse.cameras(Path(a.google_photos))
+                    return [parse.with_camera(fix, found)]
 
                 n = ingest.file_points(s, a.account, "google-photos", files, one, a.force)
                 s.commit()

@@ -8,10 +8,12 @@ import json
 import math
 import os
 import re
+import shutil
 import sqlite3
+import subprocess
 import zipfile
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from xml.etree import ElementTree
@@ -27,6 +29,8 @@ class Fix:
     ele: float | None = None
     accuracy_m: float | None = None
     ext_id: str = ""
+    doubt: str | None = None
+    details: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -176,25 +180,62 @@ def strava_sports(root: Path) -> dict[str, str]:
 
 
 def photo_sidecar(path: Path) -> Fix | None:
-    """The position of one Google Photos `.json` sidecar, only for items the owner's own phone uploaded or whose
-    position the camera wrote: shared albums and partner sharing bring other people's whereabouts."""
+    """The position of one Google Photos `.json` sidecar, whoever took it. `doubt` says why it may not be where the
+    owner was: another person's album or partner sharing, or a position nothing but Google put there."""
     try:
         d = json.loads(path.read_bytes())
         taken = datetime.fromtimestamp(int(d["photoTakenTime"]["timestamp"]), UTC)
     except (ValueError, KeyError, TypeError, OSError, OverflowError):
         return None
     origin = d.get("googlePhotosOrigin") or {}
-    if "fromPartnerSharing" in origin or "fromSharedAlbum" in origin:
-        return None
     exif, shown = d.get("geoDataExif") or {}, d.get("geoData") or {}
-    geo = exif if valid(exif.get("latitude"), exif.get("longitude")) else None
-    if geo is None and "mobileUpload" in origin and valid(shown.get("latitude"), shown.get("longitude")):
-        geo = shown
-    if geo is None:
+    from_camera = valid(exif.get("latitude"), exif.get("longitude"))
+    geo = exif if from_camera else shown
+    if not valid(geo.get("latitude"), geo.get("longitude")):
         return None
+    doubt = None
+    if "fromSharedAlbum" in origin:
+        doubt = "shared-album"
+    elif "fromPartnerSharing" in origin:
+        doubt = "partner-sharing"
+    elif not from_camera and "mobileUpload" not in origin:
+        doubt = "placed-by-google"
     url = str(d.get("url") or "")
     ext = url.rsplit("/", 1)[-1] or f"{d.get('title', path.name)}@{int(taken.timestamp())}"
-    return Fix(taken, geo["latitude"], geo["longitude"], geo.get("altitude") or None, ext_id=ext)
+    details = dict(
+        file=str(path), title=d.get("title"), url=url or None, origin=sorted(origin),
+        device=(origin.get("mobileUpload") or {}).get("deviceType"), position="camera" if from_camera else "google",
+    )  # fmt: skip
+    return Fix(taken, geo["latitude"], geo["longitude"], geo.get("altitude") or None, ext_id=ext, doubt=doubt,
+               details=details)  # fmt: skip
+
+
+def cameras(root: Path) -> dict[str, dict]:
+    """Make and model of every picture and video under `root`, by path, when `exiftool` is installed (else none)."""
+    tool = shutil.which("exiftool")
+    if tool is None:
+        return {}
+    args = [tool, "-r", "-fast2", "-q", "-q", "-f", "--ext", "json", "-if", "$Make or $Model",
+            "-p", "$Directory/$FileName\t$Make\t$Model", str(root)]  # fmt: skip
+    out = subprocess.run(args, capture_output=True, text=True, errors="replace").stdout  # exit 1 is just "some skipped"
+    found = {}
+    for line in out.splitlines():
+        parts = line.split("\t")
+        if len(parts) == 3:
+            found[os.path.normpath(parts[0])] = {
+                "make": parts[1].strip("- ") or None,
+                "model": parts[2].strip("- ") or None,
+            }
+    return found
+
+
+def with_camera(fix: Fix, found: dict[str, dict]) -> Fix:
+    """The fix with the camera of the file beside its sidecar (same folder, the sidecar's `title`)."""
+    d = fix.details or {}
+    if not d.get("file") or not d.get("title"):
+        return fix
+    camera = found.get(os.path.normpath(os.path.join(os.path.dirname(d["file"]), d["title"])))
+    return replace(fix, details={**d, **camera}) if camera else fix
 
 
 # --- iPhone Photos.sqlite -------------------------------------------------------------------------
@@ -203,17 +244,23 @@ _APPLE_EPOCH = datetime(2001, 1, 1, tzinfo=UTC)
 
 
 def iphone_photos(db: Path) -> Iterator[Fix]:
-    """Positions of the camera roll's own photos (saved-from-app and received pictures carry no camera kind)."""
+    """Every positioned item of the camera roll. Those the phone's own camera did not take are marked as doubtful."""
     con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
     try:
+        tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        camera = "ZEXTENDEDATTRIBUTES" in tables
         query = (
-            "SELECT a.ZUUID, a.ZDATECREATED, a.ZLATITUDE, a.ZLONGITUDE FROM ZASSET a "
-            "JOIN ZADDITIONALASSETATTRIBUTES x ON x.ZASSET = a.Z_PK "
-            "WHERE x.ZIMPORTEDBY IN (1, 2) AND a.ZLATITUDE IS NOT NULL AND a.ZDATECREATED IS NOT NULL"
+            "SELECT a.ZUUID, a.ZDATECREATED, a.ZLATITUDE, a.ZLONGITUDE, x.ZIMPORTEDBY, "
+            + ("e.ZCAMERAMAKE, e.ZCAMERAMODEL " if camera else "NULL, NULL ")
+            + "FROM ZASSET a LEFT JOIN ZADDITIONALASSETATTRIBUTES x ON x.ZASSET = a.Z_PK "
+            + ("LEFT JOIN ZEXTENDEDATTRIBUTES e ON e.ZASSET = a.Z_PK " if camera else "")
+            + "WHERE a.ZLATITUDE IS NOT NULL AND a.ZDATECREATED IS NOT NULL"
         )
-        for uuid, created, lat, lon in con.execute(query):
+        for uuid, created, lat, lon, by, make, model in con.execute(query):
             if valid(lat, lon) and lat != -180:
-                yield Fix(_APPLE_EPOCH + timedelta(seconds=created), lat, lon, ext_id=uuid)
+                yield Fix(_APPLE_EPOCH + timedelta(seconds=created), lat, lon, ext_id=uuid,
+                          doubt=None if by in (1, 2) else "not-this-camera",
+                          details={"imported_by": by, "make": make, "model": model})  # fmt: skip
     finally:
         con.close()
 
@@ -241,17 +288,18 @@ def _activity_time(text: str) -> datetime | None:
 
 
 def google_activity(path: Path) -> Iterator[Fix]:
-    """Entries of a `My Activity.html` whose location came from the device (or Location History). The map link in the
-    "Locations" section is that position: an area (its zoom level says how roughly) or a place. Home/work places and map links
-    in the entry's own title (what was looked at) are not positions."""
+    """Every entry of a `My Activity.html` with a "Locations" section: the map link there is an area (its zoom level says
+    how roughly) or a place. Those not from the device or Location History (saved home/work, guesses) are doubtful. Map
+    links in the entry's own title are what was looked at, not positions, and are left out."""
     text = path.read_text(encoding="utf-8", errors="replace")
     for n, cell in enumerate(text.split('<div class="outer-cell')[1:]):
         if "<b>Locations:</b>" not in cell:
             continue
         head, tail = cell.split("<b>Locations:</b>", 1)
         tail = html.unescape(tail.split("<b>", 1)[0])
-        if not re.search(r"From your (device|Location History)", tail):
-            continue
+        said = re.search(r"(From your [^<]+?|Based on your past activity)\s*(?:<|$)", tail)
+        basis = said[1].strip() if said else None
+        doubt = None if basis in ("From your device", "From your Location History") else "not-the-device"
         m, at = _CENTER.search(tail), _activity_time(head.replace(" ", " ").replace(" ", " "))
         place = _PLACE.search(tail) if m is None else None
         found = m or place
@@ -259,7 +307,8 @@ def google_activity(path: Path) -> Iterator[Fix]:
             continue
         metres = PLACE_METRES if m is None else float(round(20_000_000 / 2 ** int(m[3] or 12)))
         yield Fix(at, float(found[1]), float(found[2]), accuracy_m=metres,
-                  ext_id=f"{path.parent.name}:{int(at.timestamp())}:{n}")  # fmt: skip
+                  ext_id=f"{path.parent.name}:{int(at.timestamp())}:{n}", doubt=doubt,
+                  details={"page": path.parent.name, "entry": n, "basis": basis})  # fmt: skip
 
 
 # --- Google Location History (the server-side kind Takeout gave until Timeline moved to the phone) -------------------
@@ -306,22 +355,22 @@ def _stamp(d: dict, key: str, ms: str) -> datetime | None:
     return _time(d.get(key))
 
 
-def google_records(files: list[Path], seconds: int = THIN_SECONDS) -> Iterator[Fix]:
-    """One position per `seconds` window from all the copies of Records.json (or the older Location History.json)
-    together, the most accurate one: an older export can hold what was later deleted."""
-    best: dict[int, tuple] = {}
+def google_records(files: list[Path]) -> Iterator[Fix]:
+    """Every position of every copy of Records.json (or the older Location History.json) together: an older export can
+    hold what was later deleted. The same moment from the same device counts once, the later file winning."""
+    seen: dict[tuple[int, object], tuple] = {}
     for path in files:
+        name = f"{path.parent.name}/{path.name}"
         for d in _objects(path):
             at, where = _stamp(d, "timestamp", "timestampMs"), _e7(d)
             if at is None or where is None:
                 continue
-            slot = int(at.timestamp()) // seconds
-            accuracy = d.get("accuracy")
-            rank = math.inf if accuracy is None else accuracy
-            if slot not in best or rank < best[slot][0]:
-                best[slot] = (rank, at, *where, d.get("altitude"), accuracy)
-    for slot, (_, at, lat, lon, ele, accuracy) in best.items():
-        yield Fix(at, lat, lon, ele, accuracy, ext_id=str(slot))
+            device = d.get("deviceTag")
+            seen[round(at.timestamp() * 1000), device] = (
+                at, *where, d.get("altitude"), d.get("accuracy"), d.get("source"), name)  # fmt: skip
+    for (ms, device), (at, lat, lon, ele, accuracy, how, name) in seen.items():
+        yield Fix(at, lat, lon, ele, accuracy, ext_id=f"{ms}:{device}",
+                  details={"sensor": how, "device": device, "file": name})  # fmt: skip
 
 
 def semantic_history(files: list[Path]) -> tuple[list[dict], list[dict]]:
@@ -390,9 +439,9 @@ def timeline_export(path: Path) -> tuple[list[Fix], list[dict], list[dict]]:
     visits: dict[datetime, dict] = {}
     trips: dict[datetime, dict] = {}
 
-    def add(at: datetime, where: tuple[float, float]) -> None:
+    def add(at: datetime, where: tuple[float, float], of: str) -> None:
         key = str(int(at.timestamp()))
-        fixes[key] = Fix(at, *where, ext_id=key)
+        fixes[key] = Fix(at, *where, ext_id=key, details={"from": of})
 
     for e in entries:
         start, end = _time(e.get("startTime")), _time(e.get("endTime"))
@@ -402,7 +451,7 @@ def timeline_export(path: Path) -> tuple[list[Fix], list[dict], list[dict]]:
             where = _geo(p.get("point"))
             minutes = _num(p.get("durationMinutesOffsetFromStartTime"))
             if where and minutes is not None:
-                add(start + timedelta(minutes=minutes), where)
+                add(start + timedelta(minutes=minutes), where, "path")
         if "visit" in e:
             top = e["visit"].get("topCandidate") or {}
             where = _geo(top.get("placeLocation"))
@@ -410,8 +459,8 @@ def timeline_export(path: Path) -> tuple[list[Fix], list[dict], list[dict]]:
                 kind = str(top.get("semanticType") or "").lower()
                 visits[start] = dict(start_at=start, end_at=end, lat=where[0], lon=where[1], name=None, address=None,
                                      place_id=top.get("placeID"), kind=None if kind in ("", "unknown") else kind)  # fmt: skip
-                add(start, where)
-                add(end, where)
+                add(start, where, "visit")
+                add(end, where, "visit")
         if "activity" in e:
             act = e["activity"]
             a, b = _geo(act.get("start")), _geo(act.get("end"))

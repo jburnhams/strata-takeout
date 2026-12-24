@@ -22,21 +22,25 @@ APP = "location"
 PHOTOS_DOMAIN, PHOTOS_DB = "CameraRollDomain", "Media/PhotoData/Photos.sqlite"
 
 
-def _iphone(session, account: str, backup: Path, password_file: str | None, force: bool) -> int | None:
+def _iphone(
+    session, account: str, backup: Path, password_file: str | None, password_env: str, force: bool
+) -> int | None:
+    from strata_takeout.transactions import release
     from strata_takeout.whatsapp.ios_backup import fingerprint, open_backup
 
     from .ingest import account_of, replace_points, unchanged
     from .parse import iphone_photos
 
-    password = os.environ.get("IOS_BACKUP_PASSWORD")  # gitleaks:allow
+    password = os.environ.get(password_env)  # gitleaks:allow
     if password_file:
         password = Path(password_file).read_text(encoding="utf-8").strip()  # gitleaks:allow
     if not password:
-        raise SystemExit("--iphone-backup needs --password-file or IOS_BACKUP_PASSWORD")
+        raise SystemExit(f"--iphone-backup needs --password-file or {password_env}")
     size, mtime, _ = fingerprint(str(backup))
     account_of(session, account)
     if not force and unchanged(session, account, "iphone-photos", "all", size, mtime):
         return None
+    release(session)  # decrypting is slow
     with tempfile.TemporaryDirectory() as work:
         db = Path(work) / "Photos.sqlite"
         # the write-ahead log holds what the database file does not yet
@@ -57,9 +61,8 @@ def _sync(a) -> int:
 
     from . import ingest, merge, parse
 
-    if not any(
-        (a.garmin, a.strava, a.google_photos, a.google_activity, a.iphone_backup, a.google_location, a.timeline)
-    ):
+    roots = [Path(p) for p in a.google_location or [] if p]
+    if not any((a.garmin, a.strava, a.google_photos, a.google_activity, a.iphone_backup, roots, a.timeline)):
         print("nothing to load: give at least one source", file=sys.stderr)
         return 2
     lock = open(
@@ -98,7 +101,6 @@ def _sync(a) -> int:
                 n = ingest.file_points(s, a.account, "google-activity", files, parse.google_activity, a.force)
                 s.commit()
                 print(f"google-activity: {'unchanged' if n is None else f'{n} positions'}")
-            roots = [Path(p) for p in a.google_location or [] if p]
             if roots:
                 got = ingest.location_history(s, a.account, roots, a.force)
                 s.commit()
@@ -114,7 +116,7 @@ def _sync(a) -> int:
                     + ("unchanged" if got is None else "{} positions, {} visits, {} trips".format(*got))
                 )
             if a.iphone_backup:
-                n = _iphone(s, a.account, Path(a.iphone_backup), a.password_file, a.force)
+                n = _iphone(s, a.account, Path(a.iphone_backup), a.password_file, a.password_env, a.force)
                 s.commit()
                 print(f"iphone-photos: {'unchanged' if n is None else f'{n} positions'}")
             copies = merge.duplicates(s, a.account)
@@ -138,6 +140,7 @@ def main(argv=None) -> int:
     s.add_argument("--timeline", help="Timeline export from the Google Maps app on iOS")
     s.add_argument("--iphone-backup", help="encrypted iOS backup folder (camera roll positions)")
     s.add_argument("--password-file")
+    s.add_argument("--password-env", default="STRATA_TAKEOUT_IOS_BACKUP_PASSWORD")
     s.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) // 2), help="processes parsing files")
     s.add_argument("--force", action="store_true", help="reload photo and activity sources even if unchanged")
     s.set_defaults(fn=_sync)

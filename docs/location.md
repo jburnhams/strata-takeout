@@ -14,7 +14,7 @@ Paths and the account come from the job, never a default.
 | `--iphone-backup DIR` | encrypted iOS backup (`--password-file`) | every positioned item of the camera roll |
 
 ## Tables
-`tracks` holds each recording whole (`location.codec`), `visits` and `trips` come from Semantic Location History, `points` is the queryable stream (tracks thinned to one fix per 30 s).
+`tracks` holds each recording whole (`location.codec`), `visits` and `trips` come from Semantic Location History and the Timeline export, `points` is the queryable stream (tracks thinned to one fix per 30 s).
 
 ## Keep everything, filter later
 Each point has `details` (file, device, camera, sensor, ...) and, when it may not be where the owner was, `doubt`:

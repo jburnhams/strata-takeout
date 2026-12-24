@@ -56,7 +56,8 @@ def duplicates(session: Session, account: str) -> int:
                 if fam and other and fam != other:
                     continue
                 overlap = (min(end, _utc(k.end_at)) - max(start, _utc(k.start_at))).total_seconds()
-                if overlap > (end - start).total_seconds() / 2:
+                inside = end == start and _utc(k.start_at) <= start <= _utc(k.end_at)  # a single fix has no length
+                if inside or overlap > (end - start).total_seconds() / 2:
                     copies[r.id] = k.id
                     break
             if r.id in copies:

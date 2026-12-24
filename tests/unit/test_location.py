@@ -118,6 +118,8 @@ def test_iphone_photos_marks_other_cameras(tmp_path):
     con.executescript(
         "CREATE TABLE ZASSET (Z_PK INTEGER, ZUUID TEXT, ZDATECREATED REAL, ZLATITUDE REAL, ZLONGITUDE REAL);"
         "CREATE TABLE ZADDITIONALASSETATTRIBUTES (ZASSET INTEGER, ZIMPORTEDBY INTEGER);"
+        "CREATE TABLE ZEXTENDEDATTRIBUTES (ZASSET INTEGER, ZCAMERAMAKE TEXT, ZCAMERAMODEL TEXT);"
+        "INSERT INTO ZEXTENDEDATTRIBUTES VALUES (1,'Acme','One');"
         "INSERT INTO ZASSET VALUES (1,'mine',0,51.0,-1.0),(2,'none',0,-180,-180),(3,'received',0,40.0,2.0);"
         "INSERT INTO ZADDITIONALASSETATTRIBUTES VALUES (1,1),(2,1),(3,9);"
     )
@@ -125,6 +127,7 @@ def test_iphone_photos_marks_other_cameras(tmp_path):
     con.close()
     fix, other = parse.iphone_photos(db)
     assert (fix.doubt, other.doubt) == (None, "not-this-camera")
+    assert (fix.details["model"], other.details["model"]) == ("One", None)
     assert (fix.ext_id, fix.at) == ("mine", datetime(2001, 1, 1, tzinfo=UTC))
 
 
@@ -259,6 +262,33 @@ def test_android_timeline_is_refused(tmp_path):
     f.write_text("{}")
     with pytest.raises(ValueError, match="iOS"):
         parse.timeline_export(f)
+
+
+def test_doubtful_and_single_fix(db_env, db_engine, tmp_path):
+    gpx(tmp_path / "g" / "long.gpx", T0 + timedelta(days=5), count=60)
+    gpx(tmp_path / "g" / "one.gpx", T0 + timedelta(days=5, seconds=60), count=1)
+    with Session(db_engine) as s:
+        ingest.activities(s, "me", "garmin", tmp_path / "g")
+        assert merge.duplicates(s, "me") == 1
+        ingest.replace_points(s, "me", "google-photos", "all", [parse.Fix(T0, 1, 1, ext_id="a", doubt="shared-album")])
+        ingest.replace_points(s, "me", "google-activity", "all", [parse.Fix(T0, 2, 2, ext_id="b")])
+        merge.timeline(s, "me")
+        got = set(s.execute(select(Point.ext_id).where(Point.used, Point.at == T0)).scalars())
+        assert got == {"b"}
+
+
+def test_missing_input_never_wipes(db_env, db_engine, tmp_path):
+    with Session(db_engine) as s:
+        ingest.replace_points(s, "me", "google-photos", "all", [parse.Fix(T0, 1, 1, ext_id="a")])
+        for load in (
+            lambda: ingest.file_points(s, "me", "google-photos", [], parse.google_activity),
+            lambda: ingest.location_history(s, "me", [tmp_path / "gone"]),
+            lambda: ingest.activities(s, "me", "garmin", tmp_path / "gone"),
+        ):
+            with pytest.raises(FileNotFoundError):
+                load()
+        assert s.scalar(select(func.count()).select_from(Point)) == 1
+    assert parse.height(float("nan")) is None
 
 
 def test_cli_needs_a_source(capsys):

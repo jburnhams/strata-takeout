@@ -8,6 +8,8 @@ from pathlib import Path
 from sqlalchemy import delete, insert
 from sqlalchemy.orm import Session
 
+from strata_takeout.transactions import release
+
 from . import codec, parse
 from .models import Account, Point, Source, Track, Trip, Visit
 
@@ -85,6 +87,8 @@ def activities(
 ) -> tuple[int, int, list[str]]:
     """Every activity file under `root`, one source row each: (files loaded, unchanged, unreadable names). Commits
     every 200 files, so a long first load that is stopped carries on where it was."""
+    if not root.is_dir():
+        raise FileNotFoundError(f"{source}: no folder {root}")
     account_of(session, account)
     sports = parse.strava_sports(root) if source == "strava" else {}
     loaded = same = 0
@@ -96,6 +100,7 @@ def activities(
             same += 1
         else:
             changed.append((path, st))
+    release(session)  # parsing is slow: no transaction held meanwhile
     for (path, st), (recordings, error) in zip(changed, _parsed([p for p, _ in changed], workers)):
         key = path.relative_to(root).as_posix()
         if error:
@@ -127,23 +132,36 @@ def activities(
 
 def replace_points(session: Session, account: str, source: str, key: str, fixes: Iterable[parse.Fix], size: int = 0,
                    mtime: int = 0) -> int:  # fmt: skip
-    """Make `source`'s points exactly `fixes` (one per ext_id)."""
+    """Make `source`'s points exactly `fixes` (the first of each ext_id), streaming: a history runs to millions."""
     account_of(session, account)
-    unique = {f.ext_id: f for f in fixes}
     session.execute(delete(Point).where(Point.account == account, Point.source == source))
-    _insert(session, _points(account, source, "", unique.values()))
-    _record(session, account, source, key, size, mtime, len(unique))
-    return len(unique)
+    seen: set[str] = set()
+    batch: list[parse.Fix] = []
+    for f in fixes:
+        if f.ext_id in seen:
+            continue
+        seen.add(f.ext_id)
+        batch.append(f)
+        if len(batch) == BATCH:
+            _insert(session, _points(account, source, "", batch))
+            batch = []
+    _insert(session, _points(account, source, "", batch))
+    _record(session, account, source, key, size, mtime, len(seen))
+    return len(seen)
 
 
 def file_points(session: Session, account: str, source: str, files: list[Path],
                 reader: Callable[[Path], Iterable[parse.Fix]], force: bool = False) -> int | None:  # fmt: skip
-    """Points from a fixed list of files, skipped (None) when their total size and newest mtime are as last loaded."""
+    """Points from a fixed list of files, skipped (None) when their total size and newest mtime are as last loaded.
+    No files at all (a mistyped or unmounted folder) is an error, never an empty load."""
+    if not files:
+        raise FileNotFoundError(f"{source}: no input files")
     stats = [p.stat() for p in files]
     size, mtime = sum(s.st_size for s in stats), max((s.st_mtime_ns for s in stats), default=0)
     account_of(session, account)
     if not force and unchanged(session, account, source, "all", size, mtime):
         return None
+    release(session)
     return replace_points(session, account, source, "all", (f for p in files for f in reader(p)), size, mtime)
 
 
@@ -152,13 +170,17 @@ def location_history(
 ) -> tuple[int, int, int] | None:
     """Google's Location History from every Takeout folder given: (positions, visits, trips), None when unchanged."""
     raw, semantic = parse.location_history_files(roots)
+    missing = [str(r) for r in roots if not r.is_dir()]
+    if missing or not (raw or semantic):
+        raise FileNotFoundError(f"google-records: no Location History under {', '.join(missing or map(str, roots))}")
     stats = [p.stat() for p in (*raw, *semantic)]
     size, mtime = sum(s.st_size for s in stats), max((s.st_mtime_ns for s in stats), default=0)
     account_of(session, account)
     if not force and unchanged(session, account, "google-records", "all", size, mtime):
         return None
+    release(session)
+    visits, trips = parse.semantic_history(semantic)  # all read before anything is replaced
     n = replace_points(session, account, "google-records", "all", parse.google_records(raw), size, mtime)
-    visits, trips = parse.semantic_history(semantic)
     _stays(session, account, "google-records", visits, trips)
     return n, len(visits), len(trips)
 
@@ -178,6 +200,7 @@ def timeline_export(session: Session, account: str, path: Path, force: bool = Fa
     account_of(session, account)
     if not force and unchanged(session, account, "google-timeline", "all", st.st_size, st.st_mtime_ns):
         return None
+    release(session)
     fixes, visits, trips = parse.timeline_export(path)
     n = replace_points(session, account, "google-timeline", "all", fixes, st.st_size, st.st_mtime_ns)
     _stays(session, account, "google-timeline", visits, trips)

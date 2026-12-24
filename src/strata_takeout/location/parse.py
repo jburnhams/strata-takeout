@@ -11,6 +11,7 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import sys
 import zipfile
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
@@ -44,6 +45,13 @@ def valid(lat: float | None, lon: float | None) -> bool:
     if lat is None or lon is None or not (math.isfinite(lat) and math.isfinite(lon)):
         return False
     return abs(lat) <= 90 and abs(lon) <= 180 and (abs(lat) > 1e-6 or abs(lon) > 1e-6)
+
+
+def height(value: object) -> float | None:
+    """An elevation that means something (files hold NaN and garbage, which the track codec cannot store)."""
+    if isinstance(value, (int, float)) and math.isfinite(value) and -1000 < value < 100_000:
+        return float(value)
+    return None
 
 
 def thin(fixes: list[Fix], seconds: int = THIN_SECONDS) -> list[Fix]:
@@ -105,7 +113,7 @@ def _xml_fixes(data: bytes) -> Recording:
             at = _time(when.text if when is not None else None)
             if at is not None and valid(lat, lon):
                 ele = kids.get(ele_key)
-                fixes.append(Fix(at, lat, lon, _num(ele.text) if ele is not None else None))
+                fixes.append(Fix(at, lat, lon, height(_num(ele.text)) if ele is not None else None))
     return Recording(fixes, sport)
 
 
@@ -134,7 +142,7 @@ def _fit_fixes(data: bytes) -> Recording:
             ele = frame.get_value("enhanced_altitude", fallback=None)
             if ele is None:
                 ele = frame.get_value("altitude", fallback=None)
-            fixes.append(Fix(at.astimezone(UTC), lat, lon, ele))
+            fixes.append(Fix(at.astimezone(UTC), lat, lon, height(ele)))
     return Recording(fixes, sport)
 
 
@@ -217,7 +225,14 @@ def cameras(root: Path) -> dict[str, dict]:
         return {}
     args = [tool, "-r", "-fast2", "-q", "-q", "-f", "--ext", "json", "-if", "$Make or $Model",
             "-p", "$Directory/$FileName\t$Make\t$Model", str(root)]  # fmt: skip
-    out = subprocess.run(args, capture_output=True, text=True, errors="replace").stdout  # exit 1 is just "some skipped"
+    try:
+        done = subprocess.run(args, capture_output=True, text=True, errors="replace", timeout=3600)
+    except subprocess.TimeoutExpired:
+        print("exiftool: timed out, positions go in without camera details", file=sys.stderr)
+        return {}
+    if done.returncode not in (0, 1, 2):  # 1: some files unreadable; 2: some skipped by the -if
+        print(f"exiftool: exit {done.returncode}: {done.stderr[:500]}", file=sys.stderr)
+    out = done.stdout
     found = {}
     for line in out.splitlines():
         parts = line.split("\t")

@@ -223,7 +223,8 @@ def rebuild(session: Session, account: str) -> tuple[int, int]:
     def outside() -> Iterator[tuple[int, Fix]]:
         """The fixes no activity covers, numbered by how many activities began before each."""
         for f in _sound(session, account):
-            during = activities.over(f.at, f.at + timedelta(microseconds=1))
+            # a moment either side, so the fix at an activity's very start or end is the activity's
+            during = activities.over(f.at - timedelta(microseconds=1), f.at + timedelta(microseconds=1))
             for d in during:
                 inside.setdefault(d[3], []).append(f)
             if not during:

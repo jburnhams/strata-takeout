@@ -1,0 +1,40 @@
+# Other platforms and older Pythons. Nothing (a merge, a release) waits for this workflow, so it can queue as long as it
+# likes. A failure here is still a real failure to fix.
+name: Extended
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '0 5 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: extended-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  older-python:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+    - uses: astral-sh/setup-uv@v7
+      with:
+        python-version: '3.13'
+        enable-cache: true
+    - name: Install bsdtar (the extractor and its tests use it)
+      run: sudo apt-get update && sudo apt-get install -y libarchive-tools
+    - name: Install PostGIS (the location schema's spatial indexes; tests run a private server from these binaries)
+      run: sudo apt-get install -y "postgresql-$(ls /usr/lib/postgresql | sort -V | tail -1)-postgis-3"
+    - name: Python 3.11 dependencies
+      run: uv sync --locked --all-extras --python 3.11
+    - name: Python 3.11 tests
+      run: uv run --no-sync pytest
+    - if: ${{ !cancelled() }}
+      name: Python 3.12 dependencies
+      run: uv sync --locked --all-extras --python 3.12
+    - if: ${{ !cancelled() }}
+      name: Python 3.12 tests
+      run: uv run --no-sync pytest

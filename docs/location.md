@@ -1,0 +1,37 @@
+# Location history (schema `location`)
+
+`strata-takeout-location sync ACCOUNT ...` gathers where the account owner was from several exports into one schema.
+Paths and the account come from the job, never a default.
+
+| option | input | what is taken |
+|---|---|---|
+| `--garmin DIR` | Garmin activity files (zip with FIT) | every fix of every activity |
+| `--strava DIR` | the export's `activities` folder (fit, gpx, tcx, gzipped) | the same |
+| `--google-photos DIR` | Takeout `Google Photos` sidecars | every positioned item; camera make and model added when `exiftool` is installed |
+| `--google-activity DIR` | Takeout `My Activity` | every entry with a "Locations" section: an area or a place, `accuracy_m` from the map zoom |
+| `--google-location DIR` (repeatable) | Takeout folders with `Location History` | `Records.json` / `Location History.json` of every copy united (every fix, so what a later export lost survives), and visits and trips from Semantic Location History |
+| `--timeline FILE` | the Google Maps app's Timeline export (iOS layout) | route points, visits (also a position at their start and end) and trips |
+| `--iphone-backup DIR` | encrypted iOS backup (`--password-file`) | every positioned item of the camera roll |
+
+## Tables
+`tracks` holds each recording whole (`location.codec`), `visits` and `trips` come from Semantic Location History and the Timeline export, `points` is the queryable stream (tracks thinned to one fix per 30 s).
+
+## Keep everything, filter later
+Each point has `details` (file, device, camera, sensor, ...) and, when it may not be where the owner was, `doubt`:
+`shared-album`, `partner-sharing`, `placed-by-google`, `not-this-camera`, `not-the-device`. A doubtful point is never
+dropped, but it gives way to a sound one in the merged timeline.
+
+## Merge
+After loading, `duplicate_of` marks a recording that spends more than half its time inside another of the same sport
+family (kept: the better source, then the longer). `points.used` marks the merged timeline: in each 5 minute window only
+the best source present counts, in the order Garmin, Strava, iPhone photos, Google Photos, Location History, the Timeline export, Google activity; a fix vaguer than 500 m never displaces a sharper one. Nothing is
+deleted, so the rules can change and be re-run.
+
+    SELECT at, lat, lon, source FROM location.points WHERE used ORDER BY at;
+
+## Visits and trips
+`used` picks the Timeline export's visits and trips, plus Location History's where the export has none at that time;
+the export names no places, so names come from Location History by place id.
+
+## Not yet
+The Android layout of the Timeline export.

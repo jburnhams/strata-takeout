@@ -11,8 +11,8 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 from strata_python.db.testing import test_migrations, test_schema_matches_models  # noqa: F401
 
-from strata_takeout.location import cli, codec, ingest, merge, parse
-from strata_takeout.location.models import Point, Track, Trip, Visit
+from strata_takeout.location import cli, codec, ingest, journeys, merge, parse
+from strata_takeout.location.models import Journey, Point, Stay, Track, Trip, Visit
 
 pytestmark = pytest.mark.db_app("location")
 T0 = datetime(2020, 3, 1, 9, 0, tzinfo=UTC)
@@ -345,3 +345,46 @@ def test_postgis_views_find_places_near(db_env, db_engine):
                               parse.Fix(T0 + timedelta(seconds=30), 51.01, -1.0, ext_id="run2")])  # fmt: skip
         assert s.execute(text(f"SELECT count(*) FROM stops WHERE public.ST_DWithin(geog, {near}, 500)")).scalar() == 1
         assert s.execute(text("SELECT public.ST_NPoints(line) FROM track_lines")).scalars().all() == [1, 1]
+
+
+def path(*legs):
+    """Fixes every minute: (minutes, lat) pairs, standing at or moving to that latitude."""
+    out, at, here = [], T0, legs[0][1]
+    for minutes, lat in legs:
+        for n in range(1, minutes + 1):
+            out.append(journeys.Fix(at + timedelta(minutes=n), here + (lat - here) * n / minutes, -1.0, "x"))
+        at, here = at + timedelta(minutes=minutes), lat
+    return out
+
+
+def test_segments_cut_stays_journeys_and_gaps():
+    fixes = path((20, 51.0), (10, 51.05), (20, 51.05))
+    fixes[5] = journeys.Fix(fixes[5].at, 52.0, -1.0, "x")  # one wild position, straight back
+    kinds = [s.kind for s in journeys.segments(fixes)]
+    assert kinds == ["stay", "journey", "stay"]
+    later = journeys.Fix(fixes[-1].at + timedelta(hours=3), 53.0, -1.0, "x")
+    assert [s.kind for s in journeys.segments([*fixes, later])] == ["stay", "journey", "stay", "gap"]
+    quiet = journeys.Fix(fixes[-1].at + timedelta(hours=9), 51.05, -1.0, "x")  # silent, but not moved
+    assert [s.kind for s in journeys.segments([*fixes, quiet])] == ["stay", "journey", "stay"]
+    assert journeys.speed_mode(path((1, 51.0), (10, 51.1))) == "vehicle"
+
+
+def test_rebuild_makes_an_activity_one_journey(db_env, db_engine, tmp_path):
+    gpx(tmp_path / "1.gpx", T0 + timedelta(hours=1))
+    with Session(db_engine) as s:
+        ingest.account_of(s, "me")
+        ingest.activities(s, "me", "garmin", tmp_path)
+        track = s.execute(select(Track)).scalar_one()
+        near = [parse.Fix(T0 + timedelta(minutes=n), track.min_lat, track.min_lon, ext_id=f"a{n}") for n in range(30)]
+        ingest.replace_points(s, "me", "google-records", "all", near)
+        s.add(Visit(account="me", source="google-records", start_at=T0, end_at=T0 + timedelta(hours=1),
+                    lat=track.min_lat, lon=track.min_lon, name="Somewhere", used=True))  # fmt: skip
+        merge.timeline(s, "me")
+        s.commit()
+        for _ in range(2):  # a rebuild replaces, never adds
+            assert journeys.rebuild(s, "me") == (1, 1)
+        got = s.execute(select(Journey)).scalar_one()
+        assert (got.track_id, got.mode_from) == (track.id, "activity")
+        assert s.execute(select(Stay.name)).scalar_one() == "Somewhere"
+        if db_engine.dialect.name == "postgresql":
+            assert s.execute(text("SELECT public.ST_NPoints(line) FROM journey_lines")).scalar() == got.fixes

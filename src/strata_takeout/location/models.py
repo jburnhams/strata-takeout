@@ -118,6 +118,45 @@ class Visit(Base):
     used: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
+class Stay(Base):
+    """Time spent in one place, worked out from the points (see `journeys`); named when a visit says what it is."""
+
+    __tablename__ = "stays"
+    __table_args__ = (Index("ix_location_stays_start", "account", "start_at"),)
+    id: Mapped[int] = mapped_column(primary_key=True, init=False)
+    account: Mapped[str] = mapped_column(ForeignKey("accounts.id"))
+    start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    end_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    lat: Mapped[float] = mapped_column(Float)
+    lon: Mapped[float] = mapped_column(Float)
+    name: Mapped[str | None] = mapped_column(Text, default=None)
+    place_id: Mapped[str | None] = mapped_column(String(200), default=None)
+    label: Mapped[str | None] = mapped_column(String(64), default=None)  # home, work, ... when Google said
+
+
+class Journey(Base):
+    """One movement from place to place, or a gap: the place changed and nothing recorded how (see `journeys`)."""
+
+    __tablename__ = "journeys"
+    __table_args__ = (Index("ix_location_journeys_start", "account", "start_at"),)
+    id: Mapped[int] = mapped_column(primary_key=True, init=False)
+    account: Mapped[str] = mapped_column(ForeignKey("accounts.id"))
+    kind: Mapped[str] = mapped_column(String(8))  # journey or gap
+    start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    end_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    start_lat: Mapped[float] = mapped_column(Float)
+    start_lon: Mapped[float] = mapped_column(Float)
+    end_lat: Mapped[float] = mapped_column(Float)
+    end_lon: Mapped[float] = mapped_column(Float)
+    distance_m: Mapped[float] = mapped_column(Float)  # along the points; straight for a gap
+    fixes: Mapped[int] = mapped_column(Integer)
+    mode: Mapped[str] = mapped_column(String(64))
+    mode_from: Mapped[str] = mapped_column(String(8))  # activity, google or speed
+    sources: Mapped[list] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+    track_id: Mapped[int | None] = mapped_column(Integer, default=None)
+    legs: Mapped[list | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"), default=None)
+
+
 class Trip(Base):
     """A journey between places, with the way of travelling Google guessed."""
 

@@ -5,6 +5,7 @@ Newest first, grouped by day. One entry per change, in the same commit or PR as 
 ## 2026-12-24
 
 **PostGIS for the location schema**
+- Location: stays and journeys worked out from the merged timeline (`journeys`, `stays`, view `journey_lines`).
 - Spatial indexes on points and visits; views `positions`, `stops` and `track_lines`. Needs the `postgis` extension.
 
 **Location history (`strata-takeout-location`)**

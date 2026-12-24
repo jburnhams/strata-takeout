@@ -33,6 +33,15 @@ deleted, so the rules can change and be re-run.
 `used` picks the Timeline export's visits and trips, plus Location History's where the export has none at that time;
 the export names no places, so names come from Location History by place id.
 
+## Stays and journeys
+Rebuilt on every sync from the merged timeline (`location.journeys`), leaving out doubtful and vague positions.
+- `journeys` `kind='journey'`: each activity that is not a copy is one, however often it stops. Elsewhere, the movement
+  between two stays. `mode` comes from the activity's sport, else the Google trip covering at least 30% of it, else speed
+  (`mode_from` says which); `legs` keeps every Google trip inside it.
+- `kind='gap'`: the place changed and nothing was recorded for 30 minutes or more. It has no route.
+- `stays`: 5 minutes or more within 150 m, named from the visit that overlaps it most.
+- `journey_lines` (PostGIS): the journeys with their route as `line`.
+
 ## Spatial queries (PostGIS)
 Needs the `postgis` extension (on the server, and on the machine running the tests); a superuser creates it once per
 database. GiST indexes cover points and visits, and three views add the geometry: `positions` and `stops` (every column

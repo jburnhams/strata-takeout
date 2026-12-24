@@ -33,5 +33,14 @@ deleted, so the rules can change and be re-run.
 `used` picks the Timeline export's visits and trips, plus Location History's where the export has none at that time;
 the export names no places, so names come from Location History by place id.
 
+## Spatial queries (PostGIS)
+Needs the `postgis` extension (on the server, and on the machine running the tests); a superuser creates it once per
+database. GiST indexes cover points and visits, and three views add the geometry: `positions` and `stops` (every column
+plus `geog`), and `track_lines` (each activity as a line, from the 30 s points).
+
+    -- when was I within 200 m of here
+    SELECT at, source FROM location.positions
+     WHERE ST_DWithin(geog, ST_MakePoint(:lon, :lat)::geography, 200) ORDER BY at;
+
 ## Not yet
 The Android layout of the Timeline export.

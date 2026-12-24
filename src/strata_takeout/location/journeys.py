@@ -1,0 +1,284 @@
+"""Stays and journeys worked out from the merged timeline, whatever recorded it.
+
+An activity (a track that is not a copy of another) is one journey, however often it stops. The time between activities
+is cut from the points: a stay is `STAY_SECONDS` or more within `STAY_METRES`, what lies between two stays is a journey,
+and `GAP_SECONDS` without a point while the place changed is a gap, which is never drawn as a route."""
+
+from bisect import bisect_right
+from collections.abc import Iterable, Iterator, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from itertools import groupby
+from math import asin, cos, radians, sin, sqrt
+from operator import itemgetter
+
+from sqlalchemy import delete, func, select
+from sqlalchemy.orm import Session
+
+from strata_takeout.transactions import release
+
+from .merge import PAGE, VAGUE_METRES, _utc
+from .models import Journey, Point, Stay, Track, Trip, Visit
+
+STAY_METRES = 150
+STAY_SECONDS = 300
+GAP_SECONDS = 1800
+MIN_JOURNEY_METRES = 250  # less than this from where it began is jitter around a place
+SPIKE_METRES = 500
+FLIGHT_METRES = 150_000  # nothing shorter is called a flight: positions jumping about look just as fast
+SPIKE_SPEED = 100  # m/s
+
+
+@dataclass
+class Fix:
+    at: datetime
+    lat: float
+    lon: float
+    source: str
+
+
+@dataclass
+class Segment:
+    kind: str  # stay, journey or gap
+    fixes: list[Fix] = field(default_factory=list)
+
+
+def metres(a: Fix, b: Fix) -> float:
+    p, q = radians(a.lat), radians(b.lat)
+    h = sin((q - p) / 2) ** 2 + cos(p) * cos(q) * sin(radians(b.lon - a.lon) / 2) ** 2
+    return 12_742_000 * asin(min(1.0, sqrt(h)))
+
+
+def length(fixes: Sequence[Fix]) -> float:
+    return sum(metres(a, b) for a, b in zip(fixes, fixes[1:]))
+
+
+def seconds(a: Fix, b: Fix) -> float:
+    return (b.at - a.at).total_seconds()
+
+
+def despike(fixes: Iterable[Fix]) -> Iterator[Fix]:
+    """Drop a single position that leaps away impossibly fast and comes straight back."""
+    before: Fix | None = None
+    held: Fix | None = None
+    for f in fixes:
+        if held is not None:
+            out = metres(before, held) if before is not None else 0.0
+            spike = (
+                before is not None
+                and out > SPIKE_METRES
+                and metres(before, f) < out / 3
+                and out / max(seconds(before, held), 1) > SPIKE_SPEED
+            )
+            if not spike:
+                yield held
+                before = held
+        held = f
+    if held is not None:
+        yield held
+
+
+def segments(fixes: Iterable[Fix]) -> Iterator[Segment]:
+    """Cut time-ordered fixes into stays, journeys and gaps. A journey starts at the last fix of the stay before it and
+    ends at the first fix of the stay after it."""
+    moving: list[Fix] = []  # since the last stay or gap
+    near: list[Fix] = []  # the latest fixes, all within STAY_METRES of the first
+    stay: Segment | None = None
+
+    def journey(upto: list[Fix]) -> Iterator[Segment]:
+        if len(upto) > 1 and max(metres(upto[0], f) for f in upto) >= MIN_JOURNEY_METRES:
+            yield Segment("journey", list(upto))
+
+    def settle() -> Iterator[Segment]:
+        """`near` has ended: was it a stay?"""
+        nonlocal stay, moving
+        if near and seconds(near[0], near[-1]) >= STAY_SECONDS:
+            went = [*moving, near[0]]
+            away = list(journey(went))
+            if stay is not None and not away and metres(stay.fixes[0], near[0]) <= STAY_METRES * 2:
+                stay.fixes += near  # the same stay, after some jitter
+            else:
+                if stay is not None:
+                    yield stay
+                yield from away
+                stay = Segment("stay", list(near))
+            moving = [near[-1]]
+        else:
+            moving += near
+
+    for f in despike(fixes):
+        last = near[-1] if near else None
+        if last is not None and seconds(last, f) > GAP_SECONDS and metres(last, f) > STAY_METRES:
+            yield from settle()
+            if stay is not None:
+                yield stay
+                stay = None
+            yield from journey(moving)
+            yield Segment("gap", [last, f])
+            moving, near = [], [f]
+            continue
+        if near and metres(near[0], f) > STAY_METRES:
+            yield from settle()
+            near = []
+        near.append(f)
+    yield from settle()
+    if stay is not None:
+        yield stay
+    yield from journey(moving)
+
+
+def sport_mode(sport: str | None) -> str | None:
+    s = (sport or "").lower()
+    for mode, words in (("running", ("run",)), ("cycling", ("cycl", "rid", "bik")), ("swimming", ("swim",)),
+                        ("walking", ("walk",)), ("hiking", ("hik",))):  # fmt: skip
+        if any(w in s for w in words):
+            return mode
+    return s if s and not s.isdigit() else None
+
+
+def speed_mode(fixes: Sequence[Fix]) -> str:
+    speeds = sorted(metres(a, b) / seconds(a, b) for a, b in zip(fixes, fixes[1:]) if seconds(a, b) > 0)
+    if not speeds:
+        return "unknown"
+    fast = speeds[int(len(speeds) * 0.85)]
+    if fast > 80:
+        return "flying" if metres(fixes[0], fixes[-1]) >= FLIGHT_METRES else "unknown"
+    if fast >= 7:
+        return "vehicle"
+    return "walking" if fast < 2.5 else "unknown"
+
+
+class _Spans:
+    """Which of some time spans overlap another; spans may overlap each other."""
+
+    def __init__(self, spans: Iterable[tuple[datetime, datetime, object]]):
+        self.spans = sorted(spans, key=lambda s: s[0])
+        self.latest: list[datetime] = []
+        for _, end, _ in self.spans:
+            self.latest.append(max(end, self.latest[-1]) if self.latest else end)
+
+    def over(self, start: datetime, end: datetime) -> list[tuple[float, datetime, datetime, object]]:
+        lo, hi = 0, len(self.spans)
+        while lo < hi:
+            mid = (lo + hi) // 2
+            lo, hi = (mid + 1, hi) if self.spans[mid][0] < end else (lo, mid)
+        found = []
+        for i in range(lo - 1, -1, -1):
+            if self.latest[i] <= start:
+                break
+            a, b, value = self.spans[i]
+            shared = (min(b, end) - max(a, start)).total_seconds()
+            if shared > 0:
+                found.append((shared, a, b, value))
+        return sorted(found, key=lambda f: f[1])
+
+
+def _sound(session: Session, account: str) -> Iterator[Fix]:
+    """The timeline's trustworthy positions in time order, a page at a time, nothing left open between pages."""
+    last: tuple[datetime, int] | None = None
+    while True:
+        q = select(Point.id, Point.at, Point.lat, Point.lon, Point.source).where(
+            Point.account == account,
+            Point.used,
+            Point.doubt.is_(None),
+            (Point.accuracy_m.is_(None)) | (Point.accuracy_m <= VAGUE_METRES),
+        )
+        if last:
+            q = q.where((Point.at > last[0]) | ((Point.at == last[0]) & (Point.id > last[1])))
+        rows = session.execute(q.order_by(Point.at, Point.id).limit(PAGE)).all()
+        release(session)
+        if not rows:
+            return
+        last = (rows[-1].at, rows[-1].id)
+        for r in rows:
+            yield Fix(_utc(r.at), r.lat, r.lon, r.source)
+
+
+def rebuild(session: Session, account: str) -> tuple[int, int]:
+    """Replace the account's stays and journeys; returns how many journeys (gaps not counted) and stays."""
+    tracks = session.execute(
+        select(Track.id, Track.sport, Track.start_at, Track.end_at, Track.source).where(
+            Track.account == account, Track.duplicate_of.is_(None)
+        )
+    ).all()
+    trips = _Spans(
+        (_utc(t.start_at), _utc(t.end_at), t.mode)
+        for t in session.execute(
+            select(Trip.start_at, Trip.end_at, Trip.mode).where(Trip.account == account, Trip.used)
+        )
+    )
+    visits = _Spans(
+        (_utc(v.start_at), _utc(v.end_at), (v.name, v.place_id, v.kind))
+        for v in session.execute(
+            select(Visit.start_at, Visit.end_at, Visit.name, Visit.place_id, Visit.kind).where(
+                Visit.account == account, Visit.used
+            )
+        )
+    )
+    activities = _Spans((_utc(t.start_at), _utc(t.end_at), t.id) for t in tracks if t.end_at > t.start_at)
+    inside: dict[object, list[Fix]] = {}
+
+    begins = sorted(s[0] for s in activities.spans)
+
+    def outside() -> Iterator[tuple[int, Fix]]:
+        """The fixes no activity covers, numbered by how many activities began before each."""
+        for f in _sound(session, account):
+            # a moment either side, so the fix at an activity's very start or end is the activity's
+            during = activities.over(f.at - timedelta(microseconds=1), f.at + timedelta(microseconds=1))
+            for d in during:
+                inside.setdefault(d[3], []).append(f)
+            if not during:
+                yield bisect_right(begins, f.at), f
+
+    journeys: list[Journey] = []
+    stays: list[Stay] = []
+
+    def journey(kind: str, fixes: Sequence[Fix], start: datetime, end: datetime, track=None) -> Journey:
+        legs = [{"mode": m, "start": a.isoformat(), "end": b.isoformat()} for _, a, b, m in trips.over(start, end) if m]
+        mode = sport_mode(track.sport) if track else None
+        mode_from = "activity" if mode else None
+        if mode is None:
+            covered: dict[str, float] = {}
+            for shared, _, _, m in trips.over(start, end):
+                if m and str(m).lower() not in ("unknown", ""):
+                    name = str(m).lower().removeprefix("in_").removeprefix("in ").replace("_", " ")
+                    covered[name] = covered.get(name, 0) + shared
+            best = max(covered, key=covered.__getitem__, default=None)
+            if best and covered[best] >= 0.3 * (end - start).total_seconds():
+                mode, mode_from = best, "google"
+            else:
+                mode, mode_from = speed_mode(fixes), "speed"
+        first, final = fixes[0], fixes[-1]
+        return Journey(
+            account=account, kind=kind, start_at=start, end_at=end, start_lat=first.lat, start_lon=first.lon,
+            end_lat=final.lat, end_lon=final.lon, distance_m=metres(first, final) if kind == "gap" else length(fixes),
+            fixes=len(fixes), mode=mode, mode_from=mode_from, track_id=track.id if track else None,
+            sources=sorted({f.source for f in fixes}), legs=legs or None,
+        )  # fmt: skip
+
+    def stay(fixes: Sequence[Fix]) -> Stay:
+        start, end = fixes[0].at, fixes[-1].at
+        known = max(visits.over(start, end), key=lambda v: v[0], default=None)
+        name, place_id, label = known[3] if known else (None, None, None)  # type: ignore[misc]
+        return Stay(
+            account=account, start_at=start, end_at=end, lat=sum(f.lat for f in fixes) / len(fixes),
+            lon=sum(f.lon for f in fixes) / len(fixes), name=name, place_id=place_id, label=label,
+        )  # fmt: skip
+
+    # nothing joins up across an activity: the stay before a run ends where the run begins
+    cut = (seg for _, part in groupby(outside(), key=itemgetter(0)) for seg in segments(f for _, f in part))
+    for seg in cut:
+        if seg.kind == "stay":
+            stays.append(stay(seg.fixes))
+        else:
+            journeys.append(journey(seg.kind, seg.fixes, seg.fixes[0].at, seg.fixes[-1].at))
+    for t in tracks:
+        fixes = inside.get(t.id, [])
+        if len(fixes) > 1:
+            journeys.append(journey("journey", fixes, _utc(t.start_at), _utc(t.end_at), t))
+    session.execute(delete(Journey).where(Journey.account == account))
+    session.execute(delete(Stay).where(Stay.account == account))
+    session.add_all([*journeys, *stays])
+    session.flush()
+    count = select(func.count()).select_from(Journey).where(Journey.account == account, Journey.kind == "journey")
+    return session.scalar(count) or 0, len(stays)

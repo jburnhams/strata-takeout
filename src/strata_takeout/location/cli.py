@@ -4,7 +4,7 @@ owner was.
   sync ACCOUNT [--garmin DIR] [--strava DIR] [--google-photos DIR] [--google-activity DIR]
                [--google-location DIR]... [--timeline FILE]
                [--iphone-backup DIR --password-file FILE]
-        Load what is new or changed from each one given, then rebuild duplicates and the merged timeline
+        Load what is new or changed from each one given, then rebuild duplicates, the merged timeline, stays and journeys
   doctor                                      environment check (strata-python)
 
 The paths and account are the job's business, never a default. The real database needs STRATA_DB_LIVE=1, also set by the job."""
@@ -59,7 +59,7 @@ def _sync(a) -> int:
     from sqlalchemy.orm import Session
     from strata_python.db import Project, connect
 
-    from . import ingest, merge, parse
+    from . import ingest, journeys, merge, parse
 
     roots = [Path(p) for p in a.google_location or [] if p]
     if not any((a.garmin, a.strava, a.google_photos, a.google_activity, a.iphone_backup, roots, a.timeline)):
@@ -123,7 +123,9 @@ def _sync(a) -> int:
             used = merge.timeline(s, a.account)
             merge.stays(s, a.account)
             s.commit()
-    print(f"{copies} duplicate recordings, {used} points in the timeline")
+            moved, stayed = journeys.rebuild(s, a.account)
+            s.commit()
+    print(f"{copies} duplicate recordings, {used} points in the timeline, {moved} journeys, {stayed} stays")
     return 0
 
 

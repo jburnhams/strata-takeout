@@ -96,6 +96,13 @@ def test_google_activity_takes_device_positions_only(tmp_path):
         + cell("9 Jun 2017, 10:00:00 GMT", "52.000000,-1.000000", "places (Home)")
     )
     (fix,) = parse.google_activity(page)
+    at_place = cell("8 Jun 2017, 20:54:22 GMT", "0", "device").replace(
+        "center=0&amp;zoom=12", "api=1&amp;query=53.1,-2.1"
+    )
+    other = tmp_path / "Search" / "My Activity.html"
+    other.parent.mkdir()
+    other.write_text(at_place)
+    assert [(f.lat, f.accuracy_m) for f in parse.google_activity(other)] == [(53.1, 100.0)]
     assert (fix.lat, fix.lon, fix.at) == (51.5, -1.2, datetime(2017, 6, 8, 19, 54, 22, tzinfo=UTC))
     assert fix.accuracy_m == 4883
 
@@ -136,6 +143,13 @@ def test_load_merge_and_reload(db_env, db_engine, tmp_path):
         gpx(garmin / "2020" / "1.gpx", T0, count=3)
         assert ingest.activities(s, "me", "garmin", garmin)[:2] == (1, 0)
         assert s.scalar(select(func.sum(Track.fixes)).where(Track.source == "garmin")) == 3
+
+
+def test_parallel_parse(db_env, db_engine, tmp_path):
+    for n in range(3):
+        gpx(tmp_path / f"{n}.gpx", T0 + timedelta(days=n))
+    with Session(db_engine) as s:
+        assert ingest.activities(s, "me", "garmin", tmp_path, workers=2)[:2] == (3, 0)
 
 
 def test_file_points_skips_unchanged(db_env, db_engine, tmp_path):

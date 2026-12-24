@@ -1,6 +1,7 @@
 """Load one input of the `location` schema idempotently. The caller commits."""
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from concurrent.futures import ProcessPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -55,27 +56,50 @@ def _insert(session: Session, rows: list[dict]) -> None:
         session.execute(insert(Point), rows[i : i + BATCH])
 
 
+def _read(path: Path) -> tuple[list[parse.Recording], str | None]:
+    try:
+        return parse.activity_file(path), None
+    except Exception as e:  # one broken file must not stop thousands; it is retried next run
+        return [], type(e).__name__
+
+
+def _parsed(paths: list[Path], workers: int) -> Iterator[tuple[list[parse.Recording], str | None]]:
+    """Parsing FIT is slow and pure, so it runs in other processes; the database stays in this one."""
+    if workers <= 1 or len(paths) < 2:
+        yield from map(_read, paths)
+        return
+    with ProcessPoolExecutor(workers) as pool:
+        for i in range(0, len(paths), workers * 4):  # bounded: parsed tracks are large
+            yield from pool.map(_read, paths[i : i + workers * 4])
+
+
 def activities(
-    session: Session, account: str, source: str, root: Path, progress: Callable[[str], None] = lambda _: None
+    session: Session,
+    account: str,
+    source: str,
+    root: Path,
+    progress: Callable[[str], None] = lambda _: None,
+    workers: int = 1,
 ) -> tuple[int, int, list[str]]:
-    """Every activity file under `root`, one source row each: (files loaded, unchanged, unreadable names)."""
+    """Every activity file under `root`, one source row each: (files loaded, unchanged, unreadable names). Commits
+    every 200 files, so a long first load that is stopped carries on where it was."""
     account_of(session, account)
     sports = parse.strava_sports(root) if source == "strava" else {}
     loaded = same = 0
     bad: list[str] = []
+    changed = []
     for path in parse.activity_files(root):
-        key = path.relative_to(root).as_posix()
         st = path.stat()
-        if unchanged(session, account, source, key, st.st_size, st.st_mtime_ns):
+        if unchanged(session, account, source, path.relative_to(root).as_posix(), st.st_size, st.st_mtime_ns):
             same += 1
-            continue
-        try:
-            recordings = parse.activity_file(path)
-        except Exception as e:  # one broken file must not stop thousands; it is retried next run
-            progress(f"{key}: {type(e).__name__}")
+        else:
+            changed.append((path, st))
+    for (path, st), (recordings, error) in zip(changed, _parsed([p for p, _ in changed], workers)):
+        key = path.relative_to(root).as_posix()
+        if error:
+            progress(f"{key}: {error}")
             bad.append(key)
             continue
-        ext = path.name.split(".")[0]
         for old in (Track, Point):
             session.execute(
                 delete(old).where(old.account == account, old.source == source, old.ext_id.in_([key, f"{key}#1"]))
@@ -92,8 +116,9 @@ def activities(
             rows += len(fixes)
         _record(session, account, source, key, st.st_size, st.st_mtime_ns, rows)
         loaded += 1
-        if loaded % 500 == 0:
-            progress(f"{source}: {loaded} files ({ext})")
+        if loaded % 200 == 0:
+            session.commit()
+            progress(f"{source}: {loaded} of {len(changed)} files")
     session.flush()
     return loaded, same, bad
 

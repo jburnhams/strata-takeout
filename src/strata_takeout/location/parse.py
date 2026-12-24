@@ -221,6 +221,8 @@ def iphone_photos(db: Path) -> Iterator[Fix]:
 # --- Google My Activity ---------------------------------------------------------------------------
 
 _CENTER = re.compile(r"center=(-?\d+\.\d+)(?:,|%2C)(-?\d+\.\d+)(?:&zoom=(\d+))?")
+_PLACE = re.compile(r"[?&]query=(-?\d+\.\d+)(?:,|%2C)(-?\d+\.\d+)")  # "this place": no zoom, a point
+PLACE_METRES = 100.0
 _WHEN = re.compile(r"(\d{1,2}) (\w{3})\w* (\d{4}), (\d\d:\d\d:\d\d) (GMT|BST|UTC)([+-]\d\d:\d\d)?")
 _MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
@@ -240,7 +242,7 @@ def _activity_time(text: str) -> datetime | None:
 
 def google_activity(path: Path) -> Iterator[Fix]:
     """Entries of a `My Activity.html` whose location came from the device (or Location History). The map link in the
-    "Locations" section is that position, only roughly: its zoom level says how roughly. Home/work places and map links
+    "Locations" section is that position: an area (its zoom level says how roughly) or a place. Home/work places and map links
     in the entry's own title (what was looked at) are not positions."""
     text = path.read_text(encoding="utf-8", errors="replace")
     for n, cell in enumerate(text.split('<div class="outer-cell')[1:]):
@@ -251,8 +253,10 @@ def google_activity(path: Path) -> Iterator[Fix]:
         if not re.search(r"From your (device|Location History)", tail):
             continue
         m, at = _CENTER.search(tail), _activity_time(head.replace(" ", " ").replace(" ", " "))
-        if m is None or at is None or not valid(float(m[1]), float(m[2])):
+        place = _PLACE.search(tail) if m is None else None
+        found = m or place
+        if found is None or at is None or not valid(float(found[1]), float(found[2])):
             continue
-        zoom = int(m[3]) if m[3] else 12
-        yield Fix(at, float(m[1]), float(m[2]), accuracy_m=float(round(20_000_000 / 2**zoom)),
+        metres = PLACE_METRES if m is None else float(round(20_000_000 / 2 ** int(m[3] or 12)))
+        yield Fix(at, float(found[1]), float(found[2]), accuracy_m=metres,
                   ext_id=f"{path.parent.name}:{int(at.timestamp())}:{n}")  # fmt: skip

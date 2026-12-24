@@ -68,7 +68,9 @@ def _sync(a) -> int:
         with Session(engine) as s:
             for source, root in (("garmin", a.garmin), ("strava", a.strava)):
                 if root:
-                    loaded, same, bad = ingest.activities(s, a.account, source, Path(root), progress=print)
+                    loaded, same, bad = ingest.activities(
+                        s, a.account, source, Path(root), progress=print, workers=a.workers
+                    )
                     s.commit()  # each source is whole on its own; parsing thousands of files is slow
                     print(f"{source}: {loaded} files loaded, {same} unchanged, {len(bad)} unreadable")
             if a.google_photos:
@@ -108,6 +110,7 @@ def main(argv=None) -> int:
     s.add_argument("--google-activity", help="Google Takeout My Activity folder")
     s.add_argument("--iphone-backup", help="encrypted iOS backup folder (camera roll positions)")
     s.add_argument("--password-file")
+    s.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) // 2), help="processes parsing files")
     s.add_argument("--force", action="store_true", help="reload photo and activity sources even if unchanged")
     s.set_defaults(fn=_sync)
     cli.add_doctor(sub, "strata-takeout-location", "0.1.0", ("strata_python.db", "sqlalchemy"))

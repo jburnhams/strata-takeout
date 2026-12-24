@@ -24,6 +24,9 @@ PRIORITY = (
 VAGUE_METRES = 500
 VAGUE = len(PRIORITY) + 1
 WINDOW_SECONDS = 300
+# Millions of points are read and marked in pieces: the server cancels a statement that runs for two minutes.
+PAGE = 100_000
+BATCH = 5000
 _FAMILIES = {"run": ("run",), "ride": ("ride", "cycl", "bik"), "swim": ("swim",), "walk": ("walk", "hik")}
 
 
@@ -81,27 +84,35 @@ def timeline(session: Session, account: str) -> int:
             select(Track.source, Track.ext_id).where(Track.account == account, Track.duplicate_of.is_not(None))
         )
     }
-    rows = session.execute(
-        select(Point.id, Point.source, Point.ext_id, Point.at, Point.accuracy_m, Point.doubt).where(
-            Point.account == account
-        )
-    ).all()
-    release(session)  # millions of rows take a while to weigh
     best: dict[int, int] = {}
-    live = []
-    for r in rows:
-        if (r.source, r.ext_id) in dropped:
-            continue
-        window = int(_utc(r.at).timestamp()) // WINDOW_SECONDS
-        rank = PRIORITY.index(r.source) if r.source in PRIORITY else len(PRIORITY)
-        if (r.accuracy_m is not None and r.accuracy_m > VAGUE_METRES) or r.doubt:
-            rank += VAGUE
-        best[window] = min(rank, best.get(window, rank))
-        live.append((r.id, window, rank))
-    used = [i for i, window, rank in live if best[window] == rank]
-    session.execute(update(Point).where(Point.account == account).values(used=False))
-    for i in range(0, len(used), 5000):
-        session.execute(update(Point).where(Point.id.in_(used[i : i + 5000])).values(used=True))
+    live: list[tuple[int, int, int, bool]] = []  # id, window, rank, marked used now
+    stale: list[int] = []  # marked used, but now part of a dropped recording
+    last = 0
+    while rows := session.execute(
+        select(Point.id, Point.source, Point.ext_id, Point.at, Point.accuracy_m, Point.doubt, Point.used)
+        .where(Point.account == account, Point.id > last)
+        .order_by(Point.id)
+        .limit(PAGE)
+    ).all():
+        release(session)  # nothing stays open while a page is weighed
+        last = rows[-1].id
+        for r in rows:
+            if (r.source, r.ext_id) in dropped:
+                if r.used:
+                    stale.append(r.id)
+                continue
+            window = int(_utc(r.at).timestamp()) // WINDOW_SECONDS
+            rank = PRIORITY.index(r.source) if r.source in PRIORITY else len(PRIORITY)
+            if (r.accuracy_m is not None and r.accuracy_m > VAGUE_METRES) or r.doubt:
+                rank += VAGUE
+            best[window] = min(rank, best.get(window, rank))
+            live.append((r.id, window, rank, r.used))
+    on = [i for i, window, rank, used in live if best[window] == rank and not used]
+    off = stale + [i for i, window, rank, used in live if best[window] != rank and used]
+    for ids, value in ((off, False), (on, True)):  # only the points that change, a batch at a time
+        for i in range(0, len(ids), BATCH):
+            session.execute(update(Point).where(Point.id.in_(ids[i : i + BATCH])).values(used=value))
+            session.commit()
     return session.scalar(select(func.count()).select_from(Point).where(Point.account == account, Point.used)) or 0
 
 

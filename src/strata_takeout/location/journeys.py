@@ -89,27 +89,48 @@ def impossible(a: Fix, b: Fix) -> bool:
 
 
 def possible(fixes: Iterable[Fix], jumped: list[int]) -> Iterator[Fix]:
-    """Leave out, and note in `jumped`, positions that could not have been reached from the one before."""
+    """Leave out, and note in `jumped`, positions that could not be so: unreachable from the one before, or one that
+    could just be reached (after a long silence) but that the next cannot be reached from."""
     stream = iter(fixes)
     head = list(islice(stream, 3))
     if len(head) == 3 and impossible(head[0], head[1]) and not impossible(head[1], head[2]):
         jumped.append(head.pop(0).id)  # the first was the wild one: the two after it agree
     before: Fix | None = None
+    held: Fix | None = None
     for f in chain(head, stream):
-        if before is not None and impossible(before, f):
-            jumped.append(f.id)
-            continue
-        before = f
-        yield f
+        if held is not None and impossible(held, f):
+            back = before is not None and not impossible(before, f) and metres(before, f) < metres(before, held)
+            if not back:
+                jumped.append(f.id)
+                continue
+            jumped.append(held.id)  # it was the one out of place
+        elif held is not None:
+            yield held
+            before = held
+        held = f
+    if held is not None:
+        yield held
 
 
 def on_track(
-    fixes: Sequence[Fix], source: str, ext: str, recorded: set[tuple[str, str]]
+    fixes: Sequence[Fix],
+    source: str,
+    ext: str,
+    recorded: set[tuple[str, str]],
+    anchor: Fix | None = None,
+    jumped: list[int] | None = None,
 ) -> tuple[list[Fix], list[int]]:
     """An activity's own positions, which are its route, and the ids of stray positions somewhere else altogether
     (another person's photo, say). Another recording's positions are never strays: two can overlap far apart. With too
     few of its own, those of no other recording are the route too."""
     own = [f for f in fixes if (f.source, f.ext) == (source, ext)]
+    wild: list[int] = [] if jumped is None else jumped
+    if own:  # `anchor`, where the account was before the activity, shows up a wild first position
+        start = [anchor] if anchor else []
+        kept = list(despike(possible([*start, *own], wild)))  # and lone leaps out and straight back
+        wild += [f.id for f in own if f not in kept and f.id not in wild]
+        own = [f for f in kept if f is not anchor]
+        fixes = [f for f in fixes if f.id not in wild or (f.source, f.ext) != (source, ext)]
     if len(own) < 2:  # still none of another recording's
         return [f for f in fixes if (f.source, f.ext) == (source, ext) or (f.source, f.ext) not in recorded], []
     at = [f.at for f in own]
@@ -272,17 +293,22 @@ def rebuild(session: Session, account: str) -> tuple[int, int]:
     )
     activities = _Spans((_utc(t.start_at), _utc(t.end_at), t.id) for t in tracks if t.end_at > t.start_at)
     inside: dict[object, list[Fix]] = {}
+    anchors: dict[object, Fix] = {}
 
     begins = sorted(s[0] for s in activities.spans)
 
     def outside() -> Iterator[tuple[int, Fix]]:
         """The fixes no activity covers, numbered by how many activities began before each."""
+        last: Fix | None = None
         for f in _sound(session, account):
             # a moment either side, so the fix at an activity's very start or end is the activity's
             during = activities.over(f.at - timedelta(microseconds=1), f.at + timedelta(microseconds=1))
             for d in during:
+                if d[3] not in inside and last is not None:
+                    anchors[d[3]] = last
                 inside.setdefault(d[3], []).append(f)
             if not during:
+                last = f
                 yield bisect_right(begins, f.at), f
 
     journeys: list[Journey] = []
@@ -335,7 +361,7 @@ def rebuild(session: Session, account: str) -> tuple[int, int]:
             journeys.append(journey(seg.kind, seg.fixes, seg.fixes[0].at, seg.fixes[-1].at))
     recorded = {(t.source, t.ext_id) for t in tracks}
     for t in tracks:
-        fixes, off = on_track(inside.get(t.id, []), t.source, t.ext_id, recorded)
+        fixes, off = on_track(inside.get(t.id, []), t.source, t.ext_id, recorded, anchors.get(t.id), jumped)
         astray += off
         if len(fixes) > 1:
             journeys.append(journey("journey", fixes, _utc(t.start_at), _utc(t.end_at), t))

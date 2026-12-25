@@ -446,3 +446,36 @@ def test_rebuild_doubts_a_position_far_from_an_activity(db_env, db_engine, tmp_p
             got = s.execute(select(Journey)).scalar_one()
             assert got.sources == ["garmin"]
             assert s.execute(select(Point.doubt).where(Point.ext_id.like("%far"))).scalar_one() == "off-track"
+
+
+def test_a_wild_first_position_of_a_recording_is_found_from_where_one_was_before():
+    before = journeys.Fix(T0, 51.0, -1.0, "phone", 1)
+    wild = journeys.Fix(T0 + timedelta(minutes=12), 42.0, -1.0, "watch", 2, "swim")
+    real = journeys.Fix(wild.at + timedelta(seconds=10), 51.0, -1.0, "watch", 3, "swim")
+    jumped: list[int] = []
+    own, _ = journeys.on_track([wild, real], "watch", "swim", {("watch", "swim")}, before, jumped)
+    assert (own, jumped) == ([real], [2])
+    # reached after a long silence, but nothing can be reached from it
+    start = [journeys.Fix(T0 + timedelta(minutes=n), 51.0, -1.0, "phone", 10 + n) for n in range(2)]
+    far = journeys.Fix(T0 + timedelta(hours=2), 42.0, -1.0, "phone", 20)
+    back = journeys.Fix(far.at + timedelta(seconds=10), 51.0, -1.0, "phone", 21)
+    jumped.clear()
+    assert list(journeys.possible([*start, far, back], jumped)) == [*start, back]
+    assert jumped == [20]
+
+
+def test_rebuild_drops_a_recordings_wild_first_position(db_env, db_engine, tmp_path):
+    gpx(tmp_path / "1.gpx", T0 + timedelta(hours=1), count=3, step=700)
+    path_ = tmp_path / "1.gpx"
+    path_.write_text(path_.read_text().replace('lat="51.0"', 'lat="42.0"', 1))  # the watch had not found itself yet
+    with Session(db_engine) as s:
+        ingest.account_of(s, "me")
+        ingest.activities(s, "me", "garmin", tmp_path)
+        before = parse.Fix(T0 + timedelta(minutes=48), 51.0, -1.0, ext_id="before")
+        ingest.replace_points(s, "me", "google-records", "all", [before])
+        merge.timeline(s, "me")
+        s.commit()
+        journeys.rebuild(s, "me")
+        got = s.execute(select(Journey).where(Journey.track_id.is_not(None))).scalar_one()
+        assert got.distance_m < 1000
+        assert s.execute(select(func.count()).select_from(Point).where(Point.doubt == "jump")).scalar_one() == 1

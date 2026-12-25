@@ -2,6 +2,10 @@
 
 Newest first, grouped by day. One entry per change, in the same commit or PR as the change.
 
+## 2026-12-25 (wild first positions)
+
+**A recording's wild position is found.** A watch's first position in another country made a 10 second swim of 978 km. `location.journeys` now checks an activity's own positions against where one was before it, and drops a position nothing can be reached from.
+
 ## 2026-12-25 (impossible positions)
 
 **Journeys no longer jump about.** Activities mixed in other sources' positions from far away, giving rides of hundreds of thousands of km. `location.journeys` now measures an activity by its own recording and doubts impossible positions (`jump`, `off-track`).

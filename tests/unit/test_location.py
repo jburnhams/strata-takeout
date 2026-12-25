@@ -420,6 +420,9 @@ def test_impossible_positions_are_left_out():
     jumped: list[int] = []
     assert list(journeys.possible([*fixes[:3], elsewhere, *fixes[3:]], jumped)) == fixes
     assert jumped == [7]
+    jumped.clear()
+    wild = journeys.Fix(fixes[0].at - timedelta(seconds=1), 57.0, -1.0, "photos", 9)
+    assert (list(journeys.possible([wild, *fixes], jumped)), jumped) == (fixes, [9])
     near = journeys.Fix(fixes[1].at, 51.001, -1.0, "photos", 8)
     own, off = journeys.on_track([fixes[0], fixes[1], near, elsewhere, fixes[4]], "x")
     assert (own, off) == ([fixes[0], fixes[1], fixes[4]], [7])

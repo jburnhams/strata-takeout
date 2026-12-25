@@ -8,7 +8,7 @@ from bisect import bisect_right
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from itertools import groupby
+from itertools import chain, groupby, islice
 from math import asin, cos, radians, sin, sqrt
 from operator import itemgetter
 
@@ -82,15 +82,22 @@ def despike(fixes: Iterable[Fix]) -> Iterator[Fix]:
         yield held
 
 
+def impossible(a: Fix, b: Fix) -> bool:
+    away = metres(a, b)
+    return away > JUMP_METRES and away / max(seconds(a, b), 1) > IMPOSSIBLE_SPEED
+
+
 def possible(fixes: Iterable[Fix], jumped: list[int]) -> Iterator[Fix]:
     """Leave out, and note in `jumped`, positions that could not have been reached from the one before."""
+    stream = iter(fixes)
+    head = list(islice(stream, 3))
+    if len(head) == 3 and impossible(head[0], head[1]) and not impossible(head[1], head[2]):
+        jumped.append(head.pop(0).id)  # the first was the wild one: the two after it agree
     before: Fix | None = None
-    for f in fixes:
-        if before is not None:
-            away = metres(before, f)
-            if away > JUMP_METRES and away / max(seconds(before, f), 1) > IMPOSSIBLE_SPEED:
-                jumped.append(f.id)
-                continue
+    for f in chain(head, stream):
+        if before is not None and impossible(before, f):
+            jumped.append(f.id)
+            continue
         before = f
         yield f
 

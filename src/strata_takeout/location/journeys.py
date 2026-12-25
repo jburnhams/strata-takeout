@@ -39,6 +39,7 @@ class Fix:
     lon: float
     source: str
     id: int = 0
+    ext: str = ""
 
 
 @dataclass
@@ -102,16 +103,19 @@ def possible(fixes: Iterable[Fix], jumped: list[int]) -> Iterator[Fix]:
         yield f
 
 
-def on_track(fixes: Sequence[Fix], source: str) -> tuple[list[Fix], list[int]]:
-    """An activity's own positions, which are its route, and the ids of other sources' positions that are somewhere
-    else altogether (another person's photo, say). With too few of its own, all of them are the route."""
-    own = [f for f in fixes if f.source == source]
-    if len(own) < 2:
-        return list(fixes), []
+def on_track(
+    fixes: Sequence[Fix], source: str, ext: str, recorded: set[tuple[str, str]]
+) -> tuple[list[Fix], list[int]]:
+    """An activity's own positions, which are its route, and the ids of stray positions somewhere else altogether
+    (another person's photo, say). Another recording's positions are never strays: two can overlap far apart. With too
+    few of its own, those of no other recording are the route too."""
+    own = [f for f in fixes if (f.source, f.ext) == (source, ext)]
+    if len(own) < 2:  # still none of another recording's
+        return [f for f in fixes if (f.source, f.ext) == (source, ext) or (f.source, f.ext) not in recorded], []
     at = [f.at for f in own]
     off = []
     for f in fixes:
-        if f.source == source:
+        if (f.source, f.ext) in recorded:
             continue
         i = bisect_right(at, f.at)
         near = min(own[max(i - 1, 0) : i + 1], key=lambda o: abs(seconds(o, f)))
@@ -220,7 +224,7 @@ def _sound(session: Session, account: str) -> Iterator[Fix]:
     """The timeline's trustworthy positions in time order, a page at a time, nothing left open between pages."""
     last: tuple[datetime, int] | None = None
     while True:
-        q = select(Point.id, Point.at, Point.lat, Point.lon, Point.source).where(
+        q = select(Point.id, Point.at, Point.lat, Point.lon, Point.source, Point.ext_id).where(
             Point.account == account,
             Point.used,
             Point.doubt.is_(None) | Point.doubt.in_(OURS),
@@ -234,7 +238,7 @@ def _sound(session: Session, account: str) -> Iterator[Fix]:
             return
         last = (rows[-1].at, rows[-1].id)
         for r in rows:
-            yield Fix(_utc(r.at), r.lat, r.lon, r.source, r.id)
+            yield Fix(_utc(r.at), r.lat, r.lon, r.source, r.id, r.ext_id)
 
 
 def _mark(session: Session, account: str, found: dict[str, list[int]]) -> None:
@@ -248,7 +252,7 @@ def _mark(session: Session, account: str, found: dict[str, list[int]]) -> None:
 def rebuild(session: Session, account: str) -> tuple[int, int]:
     """Replace the account's stays and journeys; returns how many journeys (gaps not counted) and stays."""
     tracks = session.execute(
-        select(Track.id, Track.sport, Track.start_at, Track.end_at, Track.source).where(
+        select(Track.id, Track.sport, Track.start_at, Track.end_at, Track.source, Track.ext_id).where(
             Track.account == account, Track.duplicate_of.is_(None)
         )
     ).all()
@@ -329,8 +333,9 @@ def rebuild(session: Session, account: str) -> tuple[int, int]:
             stays.append(stay(seg.fixes))
         else:
             journeys.append(journey(seg.kind, seg.fixes, seg.fixes[0].at, seg.fixes[-1].at))
+    recorded = {(t.source, t.ext_id) for t in tracks}
     for t in tracks:
-        fixes, off = on_track(inside.get(t.id, []), t.source)
+        fixes, off = on_track(inside.get(t.id, []), t.source, t.ext_id, recorded)
         astray += off
         if len(fixes) > 1:
             journeys.append(journey("journey", fixes, _utc(t.start_at), _utc(t.end_at), t))

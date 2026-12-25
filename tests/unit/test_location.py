@@ -424,9 +424,11 @@ def test_impossible_positions_are_left_out():
     wild = journeys.Fix(fixes[0].at - timedelta(seconds=1), 57.0, -1.0, "photos", 9)
     assert (list(journeys.possible([wild, *fixes], jumped)), jumped) == (fixes, [9])
     near = journeys.Fix(fixes[1].at, 51.001, -1.0, "photos", 8)
-    own, off = journeys.on_track([fixes[0], fixes[1], near, elsewhere, fixes[4]], "x")
+    other = journeys.Fix(fixes[1].at, 57.0, -1.0, "x", 10, "another")  # a second recording at the same time
+    recorded = {("x", ""), ("x", "another")}
+    own, off = journeys.on_track([fixes[0], fixes[1], near, elsewhere, other, fixes[4]], "x", "", recorded)
     assert (own, off) == ([fixes[0], fixes[1], fixes[4]], [7])
-    assert journeys.on_track([fixes[0], elsewhere], "x") == ([fixes[0], elsewhere], [])
+    assert journeys.on_track([fixes[0], elsewhere, other], "x", "", recorded) == ([fixes[0], elsewhere], [])
 
 
 def test_rebuild_doubts_a_position_far_from_an_activity(db_env, db_engine, tmp_path):

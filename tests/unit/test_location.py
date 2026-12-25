@@ -501,3 +501,23 @@ def test_a_lone_wild_position_is_left_out_and_marked():
     assert dropped(at((0, 51.0), (5, 51.3), (6, 51.3), (60, 51.0))) == []  # stayed, and drove home
     assert dropped(at((0, 51.0), (5, 51.3), (10, 51.6))) == []  # somewhere fast, not back
     assert dropped(at((0, 51.3), (5, 51.0))) == []
+
+
+def test_a_label_the_speed_rules_out_is_replaced():
+    start = datetime(2025, 1, 1, tzinfo=UTC)
+
+    def label(mode, minutes, degrees, path_metres=None):
+        fixes = [
+            journeys.Fix(start, 51.0, -1.0, "x"),
+            journeys.Fix(start + timedelta(minutes=minutes), 51.0 + degrees, -1.0, "x"),
+        ]
+        return journeys.sensible(mode, fixes, path_metres or journeys.length(fixes))
+
+    assert label("passenger vehicle", 60, 5.0) == "flying"  # 556 km in an hour
+    assert label("unknown", 60, 5.0) == "flying"
+    assert label("train", 180, 5.0) == "train"
+    assert label("train", 5, 0.5) == "train"  # too short to be a flight: left to be reviewed
+    assert label("walking", 60, 0.3) == "vehicle"  # 33 km in an hour
+    assert label("running", 60, 0.09) == "running"
+    assert label("cycling", 60, 0.3) == "cycling"
+    assert label("walking", 1, 0.008) == "walking"  # under a kilometre any speed is noise

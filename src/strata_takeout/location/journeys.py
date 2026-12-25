@@ -26,6 +26,8 @@ GAP_SECONDS = 1800
 MIN_JOURNEY_METRES = 250  # less than this from where it began is jitter around a place
 SPIKE_METRES = 500
 FLIGHT_METRES = 150_000  # nothing shorter is called a flight: positions jumping about look just as fast
+FLIGHT_SPEED = 70  # m/s on average over a long way, which nothing on the ground keeps up
+ON_FOOT = {"walking": 5, "hiking": 5, "running": 7, "cycling": 20}  # m/s, the most each averages
 SPIKE_SPEED = 50  # m/s, 180 km/h
 ASTRAY_SPEED = 100  # m/s: this far from a recording's own positions is somewhere else altogether
 SPIKE_RUN = 20  # positions: more than this in one spot is somewhere really visited
@@ -228,6 +230,17 @@ def speed_mode(fixes: Sequence[Fix]) -> str:
     return "walking" if fast < 2.5 else "unknown"
 
 
+def sensible(mode: str, fixes: Sequence[Fix], metres_gone: float) -> str:
+    """`mode` if the journey's speed allows it, else what the speed says. For labels nobody chose by hand."""
+    took = max(seconds(fixes[0], fixes[-1]), 1)
+    straight = metres(fixes[0], fixes[-1])
+    if straight >= FLIGHT_METRES and FLIGHT_SPEED < straight / took <= IMPOSSIBLE_SPEED:
+        return "flying"
+    if metres_gone > JUMP_METRES and metres_gone / took > ON_FOOT.get(mode, float("inf")):
+        return "vehicle"
+    return mode
+
+
 class _Spans:
     """Which of some time spans overlap another; spans may overlap each other."""
 
@@ -342,9 +355,12 @@ def rebuild(session: Session, account: str) -> tuple[int, int]:
             else:
                 mode, mode_from = speed_mode(fixes), "speed"
         first, final = fixes[0], fixes[-1]
+        gone = metres(first, final) if kind == "gap" else length(fixes)
+        if mode_from != "activity" and (better := sensible(mode, fixes, gone)) != mode:
+            mode, mode_from = better, "speed"
         return Journey(
             account=account, kind=kind, start_at=start, end_at=end, start_lat=first.lat, start_lon=first.lon,
-            end_lat=final.lat, end_lon=final.lon, distance_m=metres(first, final) if kind == "gap" else length(fixes),
+            end_lat=final.lat, end_lon=final.lon, distance_m=gone,
             fixes=len(fixes), mode=mode, mode_from=mode_from, track_id=track.id if track else None,
             sources=sorted({f.source for f in fixes}), legs=legs or None,
         )  # fmt: skip

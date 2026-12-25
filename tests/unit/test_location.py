@@ -428,7 +428,7 @@ def test_impossible_positions_are_left_out():
     recorded = {("x", ""), ("x", "another")}
     own, off = journeys.on_track([fixes[0], fixes[1], near, elsewhere, other, fixes[4]], "x", "", recorded)
     assert (own, off) == ([fixes[0], fixes[1], fixes[4]], [7])
-    assert journeys.on_track([fixes[0], elsewhere], "x", "", recorded) == ([fixes[0], elsewhere], [])
+    assert journeys.on_track([fixes[0], elsewhere, other], "x", "", recorded) == ([fixes[0], elsewhere], [])
 
 
 def test_rebuild_doubts_a_position_far_from_an_activity(db_env, db_engine, tmp_path):

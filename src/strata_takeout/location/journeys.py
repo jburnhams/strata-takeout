@@ -103,13 +103,15 @@ def possible(fixes: Iterable[Fix], jumped: list[int]) -> Iterator[Fix]:
         yield f
 
 
-def on_track(fixes: Sequence[Fix], source: str, ext: str, recorded: set[tuple[str, str]]) -> tuple[list[Fix], list[int]]:
+def on_track(
+    fixes: Sequence[Fix], source: str, ext: str, recorded: set[tuple[str, str]]
+) -> tuple[list[Fix], list[int]]:
     """An activity's own positions, which are its route, and the ids of stray positions somewhere else altogether
     (another person's photo, say). Another recording's positions are never strays: two can overlap far apart. With too
-    few of its own, all of them are the route."""
+    few of its own, those of no other recording are the route too."""
     own = [f for f in fixes if (f.source, f.ext) == (source, ext)]
-    if len(own) < 2:
-        return list(fixes), []
+    if len(own) < 2:  # still none of another recording's
+        return [f for f in fixes if (f.source, f.ext) == (source, ext) or (f.source, f.ext) not in recorded], []
     at = [f.at for f in own]
     off = []
     for f in fixes:

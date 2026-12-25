@@ -26,7 +26,9 @@ GAP_SECONDS = 1800
 MIN_JOURNEY_METRES = 250  # less than this from where it began is jitter around a place
 SPIKE_METRES = 500
 FLIGHT_METRES = 150_000  # nothing shorter is called a flight: positions jumping about look just as fast
-SPIKE_SPEED = 100  # m/s
+SPIKE_SPEED = 50  # m/s, 180 km/h
+ASTRAY_SPEED = 100  # m/s: this far from a recording's own positions is somewhere else altogether
+SPIKE_RUN = 20  # positions: more than this in one spot is somewhere really visited
 JUMP_METRES = 1000  # nearer than this a position is never called impossible: it is just rough
 IMPOSSIBLE_SPEED = 350  # m/s, faster than an airliner
 OURS = ("jump", "off-track")  # the doubts this step sets, and takes back before it looks again
@@ -62,25 +64,32 @@ def seconds(a: Fix, b: Fix) -> float:
     return (b.at - a.at).total_seconds()
 
 
-def despike(fixes: Iterable[Fix]) -> Iterator[Fix]:
-    """Drop a single position that leaps away impossibly fast and comes straight back."""
+def despike(fixes: Iterable[Fix], dropped: list[int] | None = None) -> Iterator[Fix]:
+    """Leave out, and note in `dropped`, a wild position: one that leaps away and comes straight back, faster than
+    anything on the ground. A wild position is often repeated a few times before the right one returns."""
     before: Fix | None = None
-    held: Fix | None = None
+    run: list[Fix] = []  # consecutive positions at one spot, not yet judged
     for f in fixes:
-        if held is not None:
-            out = metres(before, held) if before is not None else 0.0
-            spike = (
-                before is not None
-                and out > SPIKE_METRES
-                and metres(before, f) < out / 3
-                and out / max(seconds(before, held), 1) > SPIKE_SPEED
-            )
-            if not spike:
-                yield held
-                before = held
-        held = f
-    if held is not None:
-        yield held
+        if run and len(run) < SPIKE_RUN and metres(run[0], f) <= SPIKE_METRES:
+            run.append(f)
+            continue
+        if run:
+            if before is not None and _spike(before, run, f):
+                if dropped is not None:
+                    dropped += [r.id for r in run]
+            else:
+                yield from run
+                before = run[-1]
+        run = [f]
+    yield from run
+
+
+def _spike(before: Fix, run: Sequence[Fix], after: Fix) -> bool:
+    out, back = metres(before, run[0]), metres(run[-1], after)
+    if out <= SPIKE_METRES or metres(before, after) >= out / 3:
+        return False
+    fast = [out / max(seconds(before, run[0]), 1) > SPIKE_SPEED, back / max(seconds(run[-1], after), 1) > SPIKE_SPEED]
+    return any(fast) if len(run) == 1 else all(fast)  # staying a while there takes more to disbelieve
 
 
 def impossible(a: Fix, b: Fix) -> bool:
@@ -144,12 +153,12 @@ def on_track(
         i = bisect_right(at, f.at)
         near = min(own[max(i - 1, 0) : i + 1], key=lambda o: abs(seconds(o, f)))
         away = metres(near, f)
-        if away > JUMP_METRES and away / max(abs(seconds(near, f)), 1) > SPIKE_SPEED:
+        if away > JUMP_METRES and away / max(abs(seconds(near, f)), 1) > ASTRAY_SPEED:
             off.append(f.id)
     return own, off
 
 
-def segments(fixes: Iterable[Fix]) -> Iterator[Segment]:
+def segments(fixes: Iterable[Fix], dropped: list[int] | None = None) -> Iterator[Segment]:
     """Cut time-ordered fixes into stays, journeys and gaps. A journey starts at the last fix of the stay before it and
     ends at the first fix of the stay after it."""
     moving: list[Fix] = []  # since the last stay or gap
@@ -177,7 +186,7 @@ def segments(fixes: Iterable[Fix]) -> Iterator[Segment]:
         else:
             moving += near
 
-    for f in despike(fixes):
+    for f in despike(fixes, dropped):
         last = near[-1] if near else None
         if last is not None and seconds(last, f) > GAP_SECONDS and metres(last, f) > STAY_METRES:
             yield from settle()
@@ -355,7 +364,7 @@ def rebuild(session: Session, account: str) -> tuple[int, int]:
     cut = (
         seg
         for _, part in groupby(outside(), key=itemgetter(0))
-        for seg in segments(possible((f for _, f in part), jumped))
+        for seg in segments(possible((f for _, f in part), jumped), jumped)
     )
     for seg in cut:
         if seg.kind == "stay":

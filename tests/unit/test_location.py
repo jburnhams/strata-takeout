@@ -462,3 +462,20 @@ def test_a_wild_first_position_of_a_recording_is_found_from_where_one_was_before
     jumped.clear()
     assert list(journeys.possible([*start, far, back], jumped)) == [*start, back]
     assert jumped == [20]
+
+
+def test_rebuild_drops_a_recordings_wild_first_position(db_env, db_engine, tmp_path):
+    gpx(tmp_path / "1.gpx", T0 + timedelta(hours=1), count=3, step=700)
+    path_ = tmp_path / "1.gpx"
+    path_.write_text(path_.read_text().replace('lat="51.0"', 'lat="42.0"', 1))  # the watch had not found itself yet
+    with Session(db_engine) as s:
+        ingest.account_of(s, "me")
+        ingest.activities(s, "me", "garmin", tmp_path)
+        before = parse.Fix(T0 + timedelta(minutes=48), 51.0, -1.0, ext_id="before")
+        ingest.replace_points(s, "me", "google-records", "all", [before])
+        merge.timeline(s, "me")
+        s.commit()
+        journeys.rebuild(s, "me")
+        got = s.execute(select(Journey).where(Journey.track_id.is_not(None))).scalar_one()
+        assert got.distance_m < 1000
+        assert s.execute(select(func.count()).select_from(Point).where(Point.doubt == "jump")).scalar_one() == 1

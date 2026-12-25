@@ -124,13 +124,16 @@ def on_track(
     (another person's photo, say). Another recording's positions are never strays: two can overlap far apart. With too
     few of its own, those of no other recording are the route too."""
     own = [f for f in fixes if (f.source, f.ext) == (source, ext)]
-    wild: list[int] = [] if jumped is None else jumped
+    wild: set[int] = set()
     if own:  # `anchor`, where the account was before the activity, shows up a wild first position
         start = [anchor] if anchor else []
-        kept = list(despike(possible([*start, *own], wild)))  # and lone leaps out and straight back
-        wild += [f.id for f in own if f not in kept and f.id not in wild]
-        own = [f for f in kept if f is not anchor]
-        fixes = [f for f in fixes if f.id not in wild or (f.source, f.ext) != (source, ext)]
+        kept = list(despike(possible([*start, *own], [])))  # and lone leaps out and straight back
+        good = {f.id for f in kept}
+        wild = {f.id for f in own} - good  # never the anchor: its own stretch of the timeline judges it
+        own = [f for f in own if f.id in good]
+        fixes = [f for f in fixes if f.id not in wild]
+        if jumped is not None:
+            jumped += sorted(wild)
     if len(own) < 2:  # still none of another recording's
         return [f for f in fixes if (f.source, f.ext) == (source, ext) or (f.source, f.ext) not in recorded], []
     at = [f.at for f in own]

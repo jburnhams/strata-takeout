@@ -479,3 +479,25 @@ def test_rebuild_drops_a_recordings_wild_first_position(db_env, db_engine, tmp_p
         got = s.execute(select(Journey).where(Journey.track_id.is_not(None))).scalar_one()
         assert got.distance_m < 1000
         assert s.execute(select(func.count()).select_from(Point).where(Point.doubt == "jump")).scalar_one() == 1
+
+
+def test_a_lone_wild_position_is_left_out_and_marked():
+    start = datetime(2025, 1, 1, tzinfo=UTC)
+
+    def at(*spots):
+        return [journeys.Fix(start + timedelta(minutes=m), lat, -1.0, "x", i) for i, (m, lat) in enumerate(spots)]
+
+    def dropped(fixes):
+        out: list[int] = []
+        kept = [f.id for f in journeys.despike(fixes, out)]
+        assert sorted([*kept, *out]) == [f.id for f in fixes]
+        return out
+
+    # 33 km and back in five minutes each way: over 180 km/h, though not faster than an airliner
+    assert dropped(at((0, 51.0), (5, 51.3), (10, 51.0))) == [1]
+    assert dropped(at((0, 51.0), (5, 51.3), (6, 51.3), (7, 51.3001), (12, 51.0))) == [1, 2, 3]
+    assert dropped(at((0, 51.0), (60, 51.3), (62, 51.0))) == [1]  # a long silence, then straight back
+    assert dropped(at((0, 51.0), (30, 51.3), (60, 51.0))) == []  # a drive there and back
+    assert dropped(at((0, 51.0), (5, 51.3), (6, 51.3), (60, 51.0))) == []  # stayed, and drove home
+    assert dropped(at((0, 51.0), (5, 51.3), (10, 51.6))) == []  # somewhere fast, not back
+    assert dropped(at((0, 51.3), (5, 51.0))) == []

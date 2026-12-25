@@ -38,6 +38,9 @@ Rebuilt on every sync from the merged timeline (`location.journeys`), leaving ou
 - `journeys` `kind='journey'`: each activity that is not a copy is one, however often it stops. Elsewhere, the movement
   between two stays. `mode` comes from the activity's sport, else the Google trip covering at least 30% of it, else speed
   (`mode_from` says which); `legs` keeps every Google trip inside it.
+- Positions that could not be so are given `doubt` `jump` (unreachable from the one before) or `off-track` (another
+  source's, far from where the activity's own recording was), so no route draws them. They stay in `points`, and each
+  rebuild looks again. An activity's distance is that of its own recording.
 - `kind='gap'`: the place changed and nothing was recorded for 30 minutes or more. It has no route.
 - `stays`: 5 minutes or more within 150 m, named from the visit that overlaps it most.
 - `journey_lines` (PostGIS): the journeys with their route as `line`, drawn from every sound position in the journey's

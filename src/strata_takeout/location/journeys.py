@@ -12,7 +12,7 @@ from itertools import groupby
 from math import asin, cos, radians, sin, sqrt
 from operator import itemgetter
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from strata_takeout.transactions import release
@@ -27,6 +27,9 @@ MIN_JOURNEY_METRES = 250  # less than this from where it began is jitter around 
 SPIKE_METRES = 500
 FLIGHT_METRES = 150_000  # nothing shorter is called a flight: positions jumping about look just as fast
 SPIKE_SPEED = 100  # m/s
+JUMP_METRES = 1000  # nearer than this a position is never called impossible: it is just rough
+IMPOSSIBLE_SPEED = 350  # m/s, faster than an airliner
+OURS = ("jump", "off-track")  # the doubts this step sets, and takes back before it looks again
 
 
 @dataclass
@@ -35,6 +38,7 @@ class Fix:
     lat: float
     lon: float
     source: str
+    id: int = 0
 
 
 @dataclass
@@ -76,6 +80,38 @@ def despike(fixes: Iterable[Fix]) -> Iterator[Fix]:
         held = f
     if held is not None:
         yield held
+
+
+def possible(fixes: Iterable[Fix], jumped: list[int]) -> Iterator[Fix]:
+    """Leave out, and note in `jumped`, positions that could not have been reached from the one before."""
+    before: Fix | None = None
+    for f in fixes:
+        if before is not None:
+            away = metres(before, f)
+            if away > JUMP_METRES and away / max(seconds(before, f), 1) > IMPOSSIBLE_SPEED:
+                jumped.append(f.id)
+                continue
+        before = f
+        yield f
+
+
+def on_track(fixes: Sequence[Fix], source: str) -> tuple[list[Fix], list[int]]:
+    """An activity's own positions, which are its route, and the ids of other sources' positions that are somewhere
+    else altogether (another person's photo, say). With too few of its own, all of them are the route."""
+    own = [f for f in fixes if f.source == source]
+    if len(own) < 2:
+        return list(fixes), []
+    at = [f.at for f in own]
+    off = []
+    for f in fixes:
+        if f.source == source:
+            continue
+        i = bisect_right(at, f.at)
+        near = min(own[max(i - 1, 0) : i + 1], key=lambda o: abs(seconds(o, f)))
+        away = metres(near, f)
+        if away > JUMP_METRES and away / max(abs(seconds(near, f)), 1) > SPIKE_SPEED:
+            off.append(f.id)
+    return own, off
 
 
 def segments(fixes: Iterable[Fix]) -> Iterator[Segment]:
@@ -180,7 +216,7 @@ def _sound(session: Session, account: str) -> Iterator[Fix]:
         q = select(Point.id, Point.at, Point.lat, Point.lon, Point.source).where(
             Point.account == account,
             Point.used,
-            Point.doubt.is_(None),
+            Point.doubt.is_(None) | Point.doubt.in_(OURS),
             (Point.accuracy_m.is_(None)) | (Point.accuracy_m <= VAGUE_METRES),
         )
         if last:
@@ -191,7 +227,15 @@ def _sound(session: Session, account: str) -> Iterator[Fix]:
             return
         last = (rows[-1].at, rows[-1].id)
         for r in rows:
-            yield Fix(_utc(r.at), r.lat, r.lon, r.source)
+            yield Fix(_utc(r.at), r.lat, r.lon, r.source, r.id)
+
+
+def _mark(session: Session, account: str, found: dict[str, list[int]]) -> None:
+    """Doubt these positions, so that routes drawn from the timeline leave them out too. Nothing is removed."""
+    session.execute(update(Point).where(Point.account == account, Point.doubt.in_(OURS)).values(doubt=None))
+    for doubt, ids in found.items():
+        for i in range(0, len(ids), PAGE):
+            session.execute(update(Point).where(Point.id.in_(ids[i : i + PAGE])).values(doubt=doubt))
 
 
 def rebuild(session: Session, account: str) -> tuple[int, int]:
@@ -266,16 +310,24 @@ def rebuild(session: Session, account: str) -> tuple[int, int]:
         )  # fmt: skip
 
     # nothing joins up across an activity: the stay before a run ends where the run begins
-    cut = (seg for _, part in groupby(outside(), key=itemgetter(0)) for seg in segments(f for _, f in part))
+    jumped: list[int] = []
+    astray: list[int] = []
+    cut = (
+        seg
+        for _, part in groupby(outside(), key=itemgetter(0))
+        for seg in segments(possible((f for _, f in part), jumped))
+    )
     for seg in cut:
         if seg.kind == "stay":
             stays.append(stay(seg.fixes))
         else:
             journeys.append(journey(seg.kind, seg.fixes, seg.fixes[0].at, seg.fixes[-1].at))
     for t in tracks:
-        fixes = inside.get(t.id, [])
+        fixes, off = on_track(inside.get(t.id, []), t.source)
+        astray += off
         if len(fixes) > 1:
             journeys.append(journey("journey", fixes, _utc(t.start_at), _utc(t.end_at), t))
+    _mark(session, account, {"jump": jumped, "off-track": astray})
     session.execute(delete(Journey).where(Journey.account == account))
     session.execute(delete(Stay).where(Stay.account == account))
     session.add_all([*journeys, *stays])

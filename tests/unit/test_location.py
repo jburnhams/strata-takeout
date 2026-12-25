@@ -412,3 +412,32 @@ def test_rebuild_labels_from_google_or_speed_and_marks_gaps(db_env, db_engine):
         assert [j.kind for j in got] == ["journey", "gap", "journey", "gap", "journey"]
         assert (got[0].mode, got[0].mode_from, got[0].legs[0]["mode"]) == ("bus", "google", "IN_BUS")
         assert (got[2].mode_from, got[2].track_id, got[2].legs) == ("speed", None, None)
+
+
+def test_impossible_positions_are_left_out():
+    fixes = path((5, 51.0))
+    elsewhere = journeys.Fix(fixes[2].at + timedelta(seconds=1), 57.0, -1.0, "photos", 7)
+    jumped: list[int] = []
+    assert list(journeys.possible([*fixes[:3], elsewhere, *fixes[3:]], jumped)) == fixes
+    assert jumped == [7]
+    near = journeys.Fix(fixes[1].at, 51.001, -1.0, "photos", 8)
+    own, off = journeys.on_track([fixes[0], fixes[1], near, elsewhere, fixes[4]], "x")
+    assert (own, off) == ([fixes[0], fixes[1], fixes[4]], [7])
+    assert journeys.on_track([fixes[0], elsewhere], "x") == ([fixes[0], elsewhere], [])
+
+
+def test_rebuild_doubts_a_position_far_from_an_activity(db_env, db_engine, tmp_path):
+    gpx(tmp_path / "1.gpx", T0 + timedelta(hours=1), count=3, step=700)  # gaps another source fills
+    with Session(db_engine) as s:
+        ingest.account_of(s, "me")
+        ingest.activities(s, "me", "garmin", tmp_path)
+        track = s.execute(select(Track)).scalar_one()
+        far = parse.Fix(track.start_at + timedelta(seconds=350), track.min_lat + 5, track.min_lon, ext_id="far")
+        ingest.replace_points(s, "me", "google-records", "all", [far])
+        merge.timeline(s, "me")
+        s.commit()
+        for _ in range(2):
+            journeys.rebuild(s, "me")
+            got = s.execute(select(Journey)).scalar_one()
+            assert got.sources == ["garmin"]
+            assert s.execute(select(Point.doubt).where(Point.ext_id.like("%far"))).scalar_one() == "off-track"

@@ -158,7 +158,7 @@ reportRedeclaration = "warning"       # oslib-style version-dependent definition
 [tool.ty.rules]
 # ty exits 1 on warnings too, so the rules below are off, not warnings. pyright (above) reports the same code as visible warnings and is the ratchet; turn a rule back on
 # here once pyright's matching warning is gone.
-call-non-callable = "ignore"
+not-callable = "ignore"
 import-not-found = "ignore"
 invalid-assignment = "ignore"
 invalid-argument-type = "ignore"
@@ -168,7 +168,7 @@ missing-attribute = "ignore"
 unresolved-global = "ignore"
 unsupported-operator = "ignore"
 missing-union-attribute = "ignore"
-invalid-return-type = "ignore"
+invalid-explicit-return = "ignore"
 lost-keyword-for-regular-parameter = "ignore"
 not-iterable = "ignore"
 too-many-positional-arguments = "ignore"
